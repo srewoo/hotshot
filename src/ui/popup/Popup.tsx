@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import type { CaptureMode } from '../../shared/messaging/protocol'
 import { restrictionFor } from '../../worker/restricted-page'
 import { DELAY_CHOICES, delayLabel, type DelaySeconds } from '../../shared/delay'
+import { dispatchThenClose } from './dispatch'
 import {
   DEFAULT_RECORD_OPTIONS,
   describeOptions,
@@ -59,8 +60,10 @@ export function Popup() {
   }, [])
 
   function record(mode: 'video' | 'gif') {
-    void chrome.runtime.sendMessage({ kind: 'popup/record', mode, options: recordOptions })
-    window.close()
+    void dispatchThenClose(
+      () => chrome.runtime.sendMessage({ kind: 'popup/record', mode, options: recordOptions }),
+      () => window.close(),
+    )
   }
 
   const RECORD_TOGGLES: ReadonlyArray<{
@@ -74,12 +77,15 @@ export function Popup() {
   ]
 
   function capture(mode: CaptureMode) {
-    // Deliberately NOT awaited. The worker sends no reply, so awaiting would
-    // hang on a closed message port and the popup would never close — leaving
-    // it open over the very page being captured.
-    void chrome.runtime.sendMessage({ kind: 'popup/capture', mode, delaySeconds })
-    // The overlay cannot appear until the popup is gone; it steals focus.
-    window.close()
+    // The close must wait for the send. The service worker is usually asleep
+    // when the popup opens, and closing while the wake-up is in flight drops
+    // the message — the click that did nothing. `dispatchThenClose` owns that
+    // ordering, and closes regardless so the overlay (which steals focus, and
+    // so cannot appear until the popup is gone) is never blocked by a stall.
+    void dispatchThenClose(
+      () => chrome.runtime.sendMessage({ kind: 'popup/capture', mode, delaySeconds }),
+      () => window.close(),
+    )
   }
 
   return (
