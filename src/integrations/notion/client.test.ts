@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { createNotionProvider, NOTION_VERSION } from './client'
+import { createNotionProvider, MAX_RICH_TEXT, NOTION_VERSION } from './client'
 import { isErr, isOk } from '../../shared/result'
 
 /**
@@ -311,5 +311,66 @@ describe('searchTargets', () => {
     const { fetch } = stubFetch([{ ok: false, status: 500 }])
     const result = await createNotionProvider(config, fetch).searchTargets('x')
     expect(JSON.stringify(isErr(result) && result.error)).not.toContain(config.token)
+  })
+})
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a\nViewport: 1280×800', filename: 'shot.png' }
+  const pageId = '11111111222233334444555566667777'
+
+  test('appends the context to the page the image went on', async () => {
+    const { fetch, calls } = stubFetch([{ json: { results: [] } }])
+    const result = await createNotionProvider(config, fetch).postContext({ key: pageId }, note)
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toBe(`https://api.notion.com/v1/blocks/${pageId}/children`)
+    expect(calls[0]?.init.method).toBe('PATCH')
+  })
+
+  test('uses a code block, so a bare URL is not torn into its own bookmark', async () => {
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createNotionProvider(config, fetch).postContext({ key: pageId }, note)
+
+    const block = JSON.parse(String(calls[0]?.init.body)).children[0]
+    expect(block.type).toBe('code')
+    expect(block.code.language).toBe('plain text')
+    expect(block.code.rich_text[0].text.content).toContain('Viewport: 1280×800')
+  })
+
+  test('accepts a dashed page id, which is the form Notion URLs show', async () => {
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createNotionProvider(config, fetch).postContext(
+      { key: '11111111-2222-3333-4444-555566667777' },
+      note,
+    )
+    expect(calls[0]?.url).toContain(pageId)
+  })
+
+  test('refuses a key that is not a page id, rather than sending a doomed request', async () => {
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    const result = await createNotionProvider(config, fetch).postContext({ key: 'my page' }, note)
+
+    expect(isErr(result)).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  test('truncates at the rich-text limit instead of earning a 400', async () => {
+    // A page title is user-controlled and unbounded; a 400 here would be
+    // reported against a capture that had already landed.
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createNotionProvider(config, fetch).postContext(
+      { key: pageId },
+      { body: 'x'.repeat(5_000), filename: 'a.png' },
+    )
+
+    const block = JSON.parse(String(calls[0]?.init.body)).children[0]
+    expect(block.code.rich_text[0].text.content).toHaveLength(MAX_RICH_TEXT)
+  })
+
+  test('reports a refusal', async () => {
+    const { fetch } = stubFetch([{ ok: false, status: 404, json: {} }])
+    expect(
+      isErr(await createNotionProvider(config, fetch).postContext({ key: pageId }, note)),
+    ).toBe(true)
   })
 })

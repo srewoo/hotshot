@@ -178,7 +178,12 @@ export async function handleShip(request: ShipRequest): Promise<ShipOutcome> {
   // offer to copy it. Hotshot hosts nothing and still produces a URL.
   return {
     ok: true,
-    message: 'Sent',
+    // Still a success — the image landed. But a user who enabled those
+    // checkboxes in Settings is owed the difference between "we sent the
+    // context" and "we could not", and silence reads as the former.
+    message: result.value.contextWarning
+      ? `Sent — the context note could not be added. ${result.value.contextWarning}`
+      : 'Sent',
     url: result.value.url,
     // Returned so the caller can record the outcome against the capture in
     // history, which is what makes "send it there again" possible (FR-25).

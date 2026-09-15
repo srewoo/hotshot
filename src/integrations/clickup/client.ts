@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
-import type { Identity, IntegrationProvider, ProviderError, TargetRef } from '../provider'
+import type {
+  ContextNote,
+  Identity,
+  IntegrationProvider,
+  ProviderError,
+  TargetRef,
+} from '../provider'
 import { request } from '../http'
 
 /**
@@ -169,6 +175,25 @@ export function createClickUpProvider(
         accountId: String(parsed.data.user.id),
         displayName: parsed.data.user.username,
       })
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      const response = await request(
+        fetchImpl,
+        `${BASE}/task/${target.key}/comment`,
+        {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          // `notify_all: false` deliberately: the capture itself already
+          // notified the watchers, and a second ping for its own metadata is
+          // how a useful integration becomes one people mute.
+          body: JSON.stringify({ comment_text: note.body, notify_all: false }),
+        },
+        messageFor(target.key),
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

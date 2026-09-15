@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
-import type { Identity, IntegrationProvider, ProviderError, TargetRef } from '../provider'
+import type {
+  ContextNote,
+  Identity,
+  IntegrationProvider,
+  ProviderError,
+  TargetRef,
+} from '../provider'
 import { request } from '../http'
 
 /**
@@ -20,6 +26,15 @@ const BASE = 'https://api.notion.com/v1'
 
 /** Pinned. An unpinned version lets Notion change our behaviour silently. */
 export const NOTION_VERSION = '2022-06-28'
+
+/**
+ * Notion rejects a rich-text node over 2,000 characters with a 400.
+ *
+ * Six lines of context cannot reach it, so this is a guard rather than a
+ * feature — but a page title is user-controlled and unbounded, and a 400 on
+ * the note would be reported against the capture that had already landed.
+ */
+export const MAX_RICH_TEXT = 2_000
 
 /** §7.2: 20MB for the single-part path. Larger needs multi-part, out of scope. */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -169,6 +184,47 @@ export function createNotionProvider(
         accountId: parsed.data.id,
         displayName: parsed.data.name ?? 'Notion integration',
       })
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      const pageId = normalisePageId(target.key)
+      if (!pageId) {
+        return err({
+          kind: 'not-found',
+          message: `“${target.key}” is not a Notion page id.`,
+        })
+      }
+
+      const response = await request(
+        fetchImpl,
+        `${BASE}/blocks/${pageId}/children`,
+        {
+          method: 'PATCH',
+          headers: jsonHeaders,
+          body: JSON.stringify({
+            children: [
+              {
+                object: 'block',
+                type: 'code',
+                code: {
+                  // A code block, not a paragraph: Notion turns a bare URL in
+                  // a paragraph into a bookmark block on its own line, which
+                  // separates the URL from the rest of the context it belongs
+                  // to. `plain text` is Notion's own name for "no language".
+                  language: 'plain text',
+                  rich_text: [
+                    { type: 'text', text: { content: note.body.slice(0, MAX_RICH_TEXT) } },
+                  ],
+                },
+              },
+            ],
+          }),
+        },
+        messageFor,
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

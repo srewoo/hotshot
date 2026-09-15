@@ -181,3 +181,40 @@ describe('attachImage', () => {
     expect(isErr(result) && result.error.message).toContain('not the attachment')
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a', filename: 'shot.png' }
+
+  test('creates a comment on the issue', async () => {
+    const { fetch, calls } = stubFetch([{ json: { data: { commentCreate: { success: true } } } }])
+    const result = await createLinearProvider(config, fetch).postContext({ key: 'iss-1' }, note)
+
+    expect(isOk(result)).toBe(true)
+    const body = JSON.parse(String(calls[0]?.init.body))
+    expect(body.query).toContain('commentCreate')
+    expect(body.variables.issueId).toBe('iss-1')
+  })
+
+  test('fences the body so a bare URL is not unfurled over the rest', async () => {
+    const { fetch, calls } = stubFetch([{ json: { data: { commentCreate: { success: true } } } }])
+    await createLinearProvider(config, fetch).postContext({ key: 'i' }, note)
+
+    const body = JSON.parse(String(calls[0]?.init.body))
+    expect(body.variables.body).toBe('```\nURL: https://example.com/a\n```')
+  })
+
+  test('treats success:false as a failure, not a posted comment', async () => {
+    const { fetch } = stubFetch([{ json: { data: { commentCreate: { success: false } } } }])
+    expect(isErr(await createLinearProvider(config, fetch).postContext({ key: 'i' }, note))).toBe(
+      true,
+    )
+  })
+
+  test('treats a GraphQL error arriving as HTTP 200 as a failure', async () => {
+    const { fetch } = stubFetch([{ json: { errors: [{ message: 'Entity not found' }] } }])
+    expect(isErr(await createLinearProvider(config, fetch).postContext({ key: 'i' }, note))).toBe(
+      true,
+    )
+  })
+})

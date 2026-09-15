@@ -2,6 +2,8 @@ import { restrictionFor } from './restricted-page'
 import { registerBackdropRoute } from './backdrop'
 import { clearBadge, reportRestriction } from './badge'
 import { captureFullPage, type ElementBox } from './fullpage'
+import { createSettingsRepo } from '../storage/settings-repo'
+import { chromeLocalArea } from '../storage/token-repo'
 import { resolveDelay } from '../shared/delay'
 import { parseEnvelope, type CaptureMode } from '../shared/messaging/protocol'
 import { isErr } from '../shared/result'
@@ -113,13 +115,16 @@ async function beginCapture(
 async function runStitch(tabId: number, windowId: number, box?: ElementBox): Promise<void> {
   const label = box ? 'Element capture' : 'Full-page capture'
   try {
+    // Read per capture rather than cached: MV3 may terminate this worker
+    // between any two events, so there is no cache to keep warm anyway.
+    const { maxLoadRounds } = await createSettingsRepo(chromeLocalArea()).read()
     const { dataUrl, partialWarning } = await captureFullPage(
       tabId,
       windowId,
       ({ captured, total }) => {
         void chrome.action.setBadgeText({ tabId, text: `${captured}/${total}` })
       },
-      box,
+      { box, maxLoadRounds },
     )
     await chrome.action.setBadgeText({ tabId, text: '' })
     await deliverFullPage(tabId, dataUrl, partialWarning)

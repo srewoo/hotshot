@@ -92,6 +92,28 @@ export function Settings() {
             </select>
           </div>
           <div class="row">
+            <label for="load-rounds" style={{ display: 'grid', gap: 2 }}>
+              <span>Load more content before capturing</span>
+              <span class="dim" style={{ fontSize: 11 }}>
+                Full-page only. Scrolls to the bottom this many times, waiting for lazy content.
+                A feed that never ends stops here.
+              </span>
+            </label>
+            <select
+              id="load-rounds"
+              value={String(settings.maxLoadRounds)}
+              onChange={(e) =>
+                void patch({ maxLoadRounds: Number((e.target as HTMLSelectElement).value) })
+              }
+            >
+              <option value="0">Don’t — capture as-is</option>
+              <option value="2">Up to 2 times</option>
+              <option value="5">Up to 5 times</option>
+              <option value="10">Up to 10 times</option>
+              <option value="20">Up to 20 times</option>
+            </select>
+          </div>
+          <div class="row">
             <label for="retention">Keep history for</label>
             <select
               id="retention"

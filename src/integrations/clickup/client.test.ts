@@ -177,3 +177,38 @@ describe('searchTargets', () => {
     expect(JSON.stringify(isErr(result) && result.error)).not.toContain(config.token)
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a', filename: 'shot.png' }
+
+  test('comments on the task', async () => {
+    const { fetch, calls } = stubFetch([{ json: { id: 'c1' } }])
+    const result = await createClickUpProvider(config, fetch).postContext({ key: 'task-9' }, note)
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toBe('https://api.clickup.com/api/v2/task/task-9/comment')
+    expect(JSON.parse(String(calls[0]?.init.body)).comment_text).toBe('URL: https://example.com/a')
+  })
+
+  test('does not notify everyone a second time', async () => {
+    // The attachment already notified the watchers; a second ping for its own
+    // metadata is how an integration gets muted.
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createClickUpProvider(config, fetch).postContext({ key: 't' }, note)
+    expect(JSON.parse(String(calls[0]?.init.body)).notify_all).toBe(false)
+  })
+
+  test('sends the personal token bare, with no Bearer prefix', async () => {
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createClickUpProvider(config, fetch).postContext({ key: 't' }, note)
+    expect((calls[0]?.init.headers as Record<string, string>)['Authorization']).toBe(config.token)
+  })
+
+  test('reports a refusal', async () => {
+    const { fetch } = stubFetch([{ ok: false, status: 401, json: {} }])
+    expect(isErr(await createClickUpProvider(config, fetch).postContext({ key: 't' }, note))).toBe(
+      true,
+    )
+  })
+})

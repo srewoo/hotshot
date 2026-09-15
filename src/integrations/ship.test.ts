@@ -29,6 +29,7 @@ function deps(overrides: Partial<ShipDeps> = {}): ShipDeps {
       attachImage: vi.fn(async () => ok({ id: 'att-1' })),
       // Shipping never searches; present only to satisfy the seam.
       searchTargets: vi.fn(async () => ok([])),
+      postContext: vi.fn(async () => ok(undefined)),
     },
     settings: DEFAULT_SETTINGS,
     rememberTarget: vi.fn(async () => undefined),
@@ -74,6 +75,7 @@ describe('shipCapture', () => {
         testConnection: vi.fn(async () => ok({ accountId: 'a', displayName: 'Sam' })),
         attachImage: vi.fn(async () => err({ kind: 'not-found' as const, message: 'gone' })),
         searchTargets: vi.fn(async () => ok([])),
+        postContext: vi.fn(async () => ok(undefined)),
       },
     })
     await shipCapture('jira', { key: 'GONE-1' }, png, facts, d)
@@ -106,6 +108,7 @@ describe('shipCapture', () => {
           err({ kind: 'not-found' as const, message: 'Invite the integration to that page.' }),
         ),
         searchTargets: vi.fn(async () => ok([])),
+        postContext: vi.fn(async () => ok(undefined)),
       },
     })
     const result = await shipCapture('notion', { key: 'p1' }, png, facts, d)
@@ -122,9 +125,114 @@ describe('auto-context (FR-17)', () => {
     )
   })
 
+  test('posts the context to the connector, which is what makes the toggles real', async () => {
+    // The regression this whole method exists for: before `postContext`, these
+    // lines were computed, returned, and dropped on the floor, so the six
+    // Settings checkboxes changed nothing a user could observe.
+    const d = deps()
+    await shipCapture('jira', { key: 'A-1' }, png, facts, d)
+
+    expect(d.provider.postContext).toHaveBeenCalledTimes(1)
+    const [target, note] = vi.mocked(d.provider.postContext).mock.calls[0] ?? []
+    expect(target).toEqual({ key: 'A-1' })
+    expect(note?.body).toContain('https://example.com/orders/412')
+    expect(note?.body).toContain('1280×800')
+  })
+
+  test('posts the context only after the image has landed', async () => {
+    // Order matters: a comment describing an attachment that failed to upload
+    // is worse than no comment.
+    const calls: string[] = []
+    const d = deps({
+      provider: {
+        testConnection: vi.fn(async () => ok({ accountId: 'a', displayName: 'Sam' })),
+        attachImage: vi.fn(async () => {
+          calls.push('attach')
+          return ok({ id: 'att-1' })
+        }),
+        searchTargets: vi.fn(async () => ok([])),
+        postContext: vi.fn(async () => {
+          calls.push('context')
+          return ok(undefined)
+        }),
+      },
+    })
+    await shipCapture('jira', { key: 'A-1' }, png, facts, d)
+    expect(calls).toEqual(['attach', 'context'])
+  })
+
+  test('never posts a context note when the attach failed', async () => {
+    const d = deps({
+      provider: {
+        testConnection: vi.fn(async () => ok({ accountId: 'a', displayName: 'Sam' })),
+        attachImage: vi.fn(async () => err({ kind: 'not-found' as const, message: 'gone' })),
+        searchTargets: vi.fn(async () => ok([])),
+        postContext: vi.fn(async () => ok(undefined)),
+      },
+    })
+    await shipCapture('jira', { key: 'A-1' }, png, facts, d)
+    expect(d.provider.postContext).not.toHaveBeenCalled()
+  })
+
+  test('hands the connector the stored filename, for a destination with no comments', async () => {
+    // Dropbox writes a sidecar `.txt` named after the image; without this it
+    // would have nothing to name it.
+    const d = deps()
+    await shipCapture('dropbox', { key: '/Captures' }, png, facts, d)
+
+    const note = vi.mocked(d.provider.postContext).mock.calls[0]?.[1]
+    const filename = vi.mocked(d.provider.attachImage).mock.calls[0]?.[2]
+    expect(note?.filename).toBe(filename)
+  })
+
+  test('a failed context note does not fail the ship', async () => {
+    // The screenshot is already attached. Reporting a failure would send the
+    // user to re-send a capture that is sitting on the ticket.
+    const d = deps({
+      provider: {
+        testConnection: vi.fn(async () => ok({ accountId: 'a', displayName: 'Sam' })),
+        attachImage: vi.fn(async () => ok({ id: 'att-1' })),
+        searchTargets: vi.fn(async () => ok([])),
+        postContext: vi.fn(async () =>
+          err({ kind: 'forbidden' as const, message: 'This token cannot comment.' }),
+        ),
+      },
+    })
+    const result = await shipCapture('jira', { key: 'A-1' }, png, facts, d)
+
+    expect(isOk(result)).toBe(true)
+    // But it is not silent either: the user enabled those checkboxes.
+    expect(isOk(result) && result.value.contextWarning).toBe('This token cannot comment.')
+  })
+
+  test('reports no warning when the note was posted', async () => {
+    const result = await shipCapture('jira', { key: 'A-1' }, png, facts, deps())
+    expect(isOk(result) && result.value.contextWarning).toBeNull()
+  })
+
   test('omits the user agent by default', async () => {
     const result = await shipCapture('jira', { key: 'A-1' }, png, facts, deps())
     expect(isOk(result) && result.value.context.join('\n')).not.toContain('Chrome/140')
+  })
+
+  test('does not post an empty note when every field is disabled', async () => {
+    // An empty comment on the ticket is worse than no comment: it looks like
+    // the integration malfunctioned.
+    const d = deps({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        autoContext: {
+          url: false,
+          title: false,
+          viewport: false,
+          devicePixelRatio: false,
+          timestamp: false,
+          userAgent: false,
+        },
+      },
+    })
+    await shipCapture('jira', { key: 'A-1' }, png, facts, d)
+    expect(d.provider.postContext).not.toHaveBeenCalled()
   })
 
   test('emits no context when every field is disabled', async () => {

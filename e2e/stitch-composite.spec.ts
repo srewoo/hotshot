@@ -21,6 +21,8 @@ interface Spec {
   cssWidth: number
   dpr: number
   originXDevicePx?: number
+  originYDevicePx?: number
+  sourceHeightDevicePx?: number
 }
 
 async function composite(
@@ -177,6 +179,44 @@ test('both offsets apply together, which is the real FR-5 case', async ({ page }
   expectColour(shot, 75, 69, RED, 'up to where the second begins')
   expectColour(shot, 75, 70, GREEN, 'the second tile')
   expectColour(shot, 75, 119, GREEN, 'to the end of the band')
+})
+
+test('a nested scroller drops the chrome above and below its scrollport', async ({ page }) => {
+  // Jira's issue view, reduced: a 400x150 frame whose scrollport is the box
+  // (left 100, top 50, 300x60). The 40 rows under the scrollport are a footer.
+  // Content is 120 tall, so two tiles at scrollTop 0 and 60.
+  const shot = await composite(
+    page,
+    {
+      widthDevicePx: 300,
+      totalHeightDevicePx: 120,
+      cssWidth: 300,
+      dpr: 1,
+      originXDevicePx: 100,
+      originYDevicePx: 50,
+      sourceHeightDevicePx: 60,
+    },
+    { width: 400, height: 150 },
+    [
+      { colour: 'red', offsetDevicePx: 0 },
+      { colour: 'green', offsetDevicePx: 60 },
+    ],
+  )
+
+  expect([shot.width, shot.height]).toEqual([300, 120])
+  expectColour(shot, 150, 0, RED, 'the scrollport at scrollTop 0')
+  expectColour(shot, 150, 59, RED, 'to the bottom of the first tile’s scrollport')
+  expectColour(shot, 150, 60, GREEN, 'the second tile begins exactly where the first ended')
+  expectColour(shot, 150, 119, GREEN, 'and runs to the end of the content')
+
+  // The regression this test exists for. The second tile's stripe is 16px
+  // tall from the FRAME's top — inside the site header, 50px above the
+  // scrollport. Shifting the frame by originY instead of cropping it would
+  // paint that stripe over canvas rows 60-76; a source rect drops it.
+  const stripe = pixel(shot, 0, 62)
+  expect(stripe.slice(0, 3), 'chrome above the scrollport leaked into the stitch').toEqual([
+    0, 128, 0,
+  ])
 })
 
 test('refuses a capture past the canvas area cap instead of returning a blank PNG', async ({

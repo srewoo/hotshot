@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
 import type {
+  ContextNote,
   Identity,
   IntegrationProvider,
   ProviderError,
@@ -149,6 +150,24 @@ export function createTrelloProvider(
           hint: card.shortLink ?? card.id.slice(0, 8),
         }))
       return ok(candidates)
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      if (!credentials) return misconfigured()
+
+      // The text goes through `url()` with the credentials, so it is
+      // URL-encoded by `URLSearchParams` rather than interpolated — a page
+      // title with an `&` in it would otherwise truncate the comment and,
+      // worse, could inject a query parameter of its own.
+      const response = await request(
+        fetchImpl,
+        url(`/cards/${target.key}/actions/comments`, { text: note.body }),
+        { method: 'POST' },
+        messageFor,
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

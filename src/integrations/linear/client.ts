@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
 import type {
+  ContextNote,
   Identity,
   IntegrationProvider,
   ProviderError,
@@ -165,6 +166,26 @@ export function createLinearProvider(
         hint: [issue.identifier, issue.state?.name].filter(Boolean).join(' · '),
       }))
       return ok(candidates)
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      const created = await query(
+        {
+          query: `mutation Comment($issueId: String!, $body: String!) {
+            commentCreate(input: { issueId: $issueId, body: $body }) { success }
+          }`,
+          // Linear comments are Markdown, so the lines are fenced rather than
+          // left loose: `1280×800` is harmless but a URL on its own line gets
+          // unfurled into a preview card, which buries the rest of the note.
+          variables: { issueId: target.key, body: '```\n' + note.body + '\n```' },
+        },
+        z.object({ commentCreate: z.object({ success: z.boolean() }) }),
+      )
+      if (!created.ok) return created
+      if (!created.value.commentCreate.success) {
+        return err({ kind: 'unknown', message: 'Linear would not add the context comment.' })
+      }
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

@@ -171,3 +171,35 @@ describe('attachImage', () => {
     expect(isErr(result) && result.error.kind).toBe('schema')
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a', filename: 'shot.png' }
+
+  test('posts the context as a message in the channel', async () => {
+    const { fetch, calls } = stubFetch([{ json: { ok: true } }])
+    const result = await createSlackProvider(config, fetch).postContext({ key: 'C123' }, note)
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toBe('https://slack.com/api/chat.postMessage')
+    expect(JSON.parse(String(calls[0]?.init.body)).channel).toBe('C123')
+  })
+
+  test('suppresses unfurling, which would bury the note behind a preview card', async () => {
+    const { fetch, calls } = stubFetch([{ json: { ok: true } }])
+    await createSlackProvider(config, fetch).postContext({ key: 'C1' }, note)
+
+    const body = JSON.parse(String(calls[0]?.init.body))
+    expect(body.unfurl_links).toBe(false)
+    expect(body.unfurl_media).toBe(false)
+    expect(body.text).toContain('```')
+  })
+
+  test('treats ok:false on an HTTP 200 as a failure', async () => {
+    // Slack's whole error convention. Trusting the 200 reports a message that
+    // was never posted as posted.
+    const { fetch } = stubFetch([{ json: { ok: false, error: 'not_in_channel' } }])
+    const result = await createSlackProvider(config, fetch).postContext({ key: 'C1' }, note)
+    expect(isErr(result)).toBe(true)
+  })
+})

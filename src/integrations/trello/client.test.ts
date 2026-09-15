@@ -139,3 +139,38 @@ describe('attachImage', () => {
     expect(isErr(result) && result.error.kind).toBe('not-found')
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a?x=1&y=2', filename: 'shot.png' }
+
+  test('comments on the card', async () => {
+    const { fetch, calls } = stubFetch([{ json: { id: 'c1' } }])
+    const result = await createTrelloProvider(config, fetch).postContext({ key: 'card-1' }, note)
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toContain('/cards/card-1/actions/comments')
+    expect(calls[0]?.init.method).toBe('POST')
+  })
+
+  test('encodes the text rather than interpolating it into the query', async () => {
+    // The credentials ride in the same query string. An unencoded `&` in a
+    // page title would truncate the comment and could inject a parameter.
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createTrelloProvider(config, fetch).postContext({ key: 'c' }, note)
+
+    const url = new URL(String(calls[0]?.url))
+    expect(url.searchParams.get('text')).toBe('URL: https://example.com/a?x=1&y=2')
+    expect(url.searchParams.get('key')).toBe('KEY123')
+  })
+
+  test('refuses without credentials instead of sending an empty key', async () => {
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    const result = await createTrelloProvider({ token: 'no-colon' }, fetch).postContext(
+      { key: 'c' },
+      note,
+    )
+    expect(isErr(result)).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+})

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
 import type {
+  ContextNote,
   Identity,
   IntegrationProvider,
   ProviderError,
@@ -142,6 +143,24 @@ export function createAsanaProvider(
           hint: workspace.name ?? task.gid,
         }))
       return ok(candidates)
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      // A "story" is what Asana calls a comment on a task. Plain `text`, not
+      // `html_text`, so nothing in a page title needs escaping.
+      const response = await request(
+        fetchImpl,
+        `${BASE}/tasks/${target.key}/stories`,
+        {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: { text: note.body } }),
+        },
+        messageFor,
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

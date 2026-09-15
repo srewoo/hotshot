@@ -21,6 +21,26 @@ export interface CompositorSpec {
   readonly dpr: number
   /** Left edge of the crop within each tile, in device px. Default 0. */
   readonly originXDevicePx?: number
+  /**
+   * Top edge of the crop within each tile, in device px. Default 0.
+   *
+   * Zero whenever the DOCUMENT is what scrolls: a tile's top row IS the scroll
+   * offset, so the offset alone places it. It is non-zero only for a nested
+   * scroll container, whose content starts partway down the frame — under the
+   * site header the crop exists to throw away.
+   */
+  readonly originYDevicePx?: number
+  /**
+   * Height of the crop within each tile, in device px. Defaults to the tile.
+   *
+   * Required alongside a non-zero `originYDevicePx`, and the reason this is a
+   * source RECTANGLE rather than a pair of offsets. Shifting a whole frame up
+   * by `originY` does not remove the header — it moves it, onto the rows the
+   * PREVIOUS tile's content belongs to, and every tile after the first paints
+   * a band of site chrome over real content. Only a bounded source rect drops
+   * those pixels instead of relocating them.
+   */
+  readonly sourceHeightDevicePx?: number
 }
 
 export interface Compositor {
@@ -57,17 +77,40 @@ export function createCompositor(spec: CompositorSpec): Compositor {
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Could not acquire a 2D context for stitching.')
 
-  const originX = spec.originXDevicePx ?? 0
+  const originX = Math.max(0, spec.originXDevicePx ?? 0)
+  const originY = Math.max(0, spec.originYDevicePx ?? 0)
 
   return {
     width: canvas.width,
     height: canvas.height,
 
     addTile(tile, offsetDevicePx) {
-      // Tiles overlap at the document bottom by design (see `planTiles`);
+      // Clamped against the bitmap, not trusted: the origins come from a
+      // `getBoundingClientRect` in CSS px scaled by DPR, and a source rect
+      // half a pixel past the frame is a rounding accident, not a bug worth
+      // failing a 17-second stitch over.
+      const sourceWidth = Math.min(canvas.width, tile.width - originX)
+      const sourceHeight = Math.min(
+        spec.sourceHeightDevicePx ?? tile.height,
+        tile.height - originY,
+      )
+      if (sourceWidth <= 0 || sourceHeight <= 0) return
+
+      // Tiles overlap at the scroller's bottom by design (see `planTiles`);
       // drawing at the true offset lets the later tile paint over the
-      // duplicate rows. A negative x or y is the crop.
-      context.drawImage(tile, -originX, offsetDevicePx)
+      // duplicate rows. A NEGATIVE offset is the FR-5 case where the tile
+      // carries content above the band, which the canvas edge clips.
+      context.drawImage(
+        tile,
+        originX,
+        originY,
+        sourceWidth,
+        sourceHeight,
+        0,
+        offsetDevicePx,
+        sourceWidth,
+        sourceHeight,
+      )
     },
 
     finish() {

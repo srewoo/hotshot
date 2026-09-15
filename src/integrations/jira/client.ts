@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
 import type {
+  ContextNote,
   Identity,
   IntegrationProvider,
   ProviderError,
@@ -159,6 +160,35 @@ export function createJiraProvider(
         }
       }
       return ok(candidates)
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      // The v3 API takes Atlassian Document Format, not wiki markup or plain
+      // text: a `body` string is accepted with a 400 that names no field.
+      // One paragraph per line, because ADF has no newline within a text node.
+      const paragraphs = note.body.split('\n').map((line) => ({
+        type: 'paragraph',
+        content: line ? [{ type: 'text', text: line }] : [],
+      }))
+
+      const response = await request(
+        fetchImpl,
+        `${base}/issue/${target.key}/comment`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: authHeader(config),
+            'X-Atlassian-Token': 'no-check',
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ body: { type: 'doc', version: 1, content: paragraphs } }),
+        },
+        messageFor(target.key),
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

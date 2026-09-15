@@ -269,3 +269,46 @@ describe('searchTargets', () => {
     expect(JSON.stringify(isErr(result) && result.error)).not.toContain(config.token)
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a\nViewport: 1280×800', filename: 'shot.png' }
+
+  test('comments on the issue the capture was attached to', async () => {
+    const { fetch, calls } = stubFetch([{ json: { id: 'c1' } }])
+    const result = await createJiraProvider(config, fetch).postContext({ key: 'ABC-412' }, note)
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toBe('https://acme.atlassian.net/rest/api/3/issue/ABC-412/comment')
+    expect(calls[0]?.init.method).toBe('POST')
+  })
+
+  test('sends Atlassian Document Format, one paragraph per line', async () => {
+    // A plain `body` string is rejected with a 400 that names no field, which
+    // is a long afternoon if you have not met ADF before.
+    const { fetch, calls } = stubFetch([{ json: { id: 'c1' } }])
+    await createJiraProvider(config, fetch).postContext({ key: 'A-1' }, note)
+
+    const body = JSON.parse(String(calls[0]?.init.body))
+    expect(body.body.type).toBe('doc')
+    expect(body.body.version).toBe(1)
+    expect(body.body.content).toHaveLength(2)
+    expect(body.body.content[0].content[0].text).toBe('URL: https://example.com/a')
+    expect(body.body.content[1].content[0].text).toBe('Viewport: 1280×800')
+  })
+
+  test('keeps the XSRF header, which the comment endpoint needs too', async () => {
+    const { fetch, calls } = stubFetch([{ json: {} }])
+    await createJiraProvider(config, fetch).postContext({ key: 'A-1' }, note)
+
+    const headers = calls[0]?.init.headers as Record<string, string>
+    expect(headers['X-Atlassian-Token']).toBe('no-check')
+    expect(headers['Content-Type']).toBe('application/json')
+  })
+
+  test('reports a refusal rather than claiming the note was added', async () => {
+    const { fetch } = stubFetch([{ ok: false, status: 403, json: {} }])
+    const result = await createJiraProvider(config, fetch).postContext({ key: 'A-1' }, note)
+    expect(isErr(result)).toBe(true)
+  })
+})

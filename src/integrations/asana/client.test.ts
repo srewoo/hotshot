@@ -111,3 +111,32 @@ describe('attachImage', () => {
     expect(isErr(result) && result.error.kind).toBe('not-found')
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a', filename: 'shot.png' }
+
+  test('adds a story, which is what Asana calls a comment', async () => {
+    const { fetch, calls } = stubFetch([{ json: { data: { gid: 's1' } } }])
+    const result = await createAsanaProvider(config, fetch).postContext({ key: '99' }, note)
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toBe('https://app.asana.com/api/1.0/tasks/99/stories')
+    expect(JSON.parse(String(calls[0]?.init.body)).data.text).toBe('URL: https://example.com/a')
+  })
+
+  test('sends plain text, so nothing in a page title needs escaping', async () => {
+    const { fetch, calls } = stubFetch([{ json: { data: {} } }])
+    await createAsanaProvider(config, fetch).postContext({ key: '1' }, note)
+
+    const body = JSON.parse(String(calls[0]?.init.body))
+    expect(body.data.html_text).toBeUndefined()
+  })
+
+  test('reports a refusal', async () => {
+    const { fetch } = stubFetch([{ ok: false, status: 403, json: {} }])
+    expect(isErr(await createAsanaProvider(config, fetch).postContext({ key: '1' }, note))).toBe(
+      true,
+    )
+  })
+})

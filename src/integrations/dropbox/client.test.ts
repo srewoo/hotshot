@@ -199,3 +199,56 @@ describe('attachImage', () => {
     expect(isErr(result) && result.error.message).toContain('folder may not exist')
   })
 })
+
+
+describe('postContext (FR-17)', () => {
+  const note = { body: 'URL: https://example.com/a', filename: 'shot.png' }
+
+  test('writes a sidecar text file beside the image', async () => {
+    // Dropbox stores files and has no comment API, so the context travels as
+    // a file in the same folder, named after the capture it belongs to.
+    const { fetch, calls } = stubFetch([{ json: { id: 'id:1' } }])
+    const result = await createDropboxProvider(config, fetch).postContext(
+      { key: '/Captures' },
+      note,
+    )
+
+    expect(isOk(result)).toBe(true)
+    expect(calls[0]?.url).toBe('https://content.dropboxapi.com/2/files/upload')
+
+    const arg = JSON.parse(
+      (calls[0]?.init.headers as Record<string, string>)['Dropbox-API-Arg'] as string,
+    )
+    expect(arg.path).toBe('/Captures/shot.png.txt')
+  })
+
+  test('never overwrites an earlier note', async () => {
+    const { fetch, calls } = stubFetch([{ json: { id: 'id:1' } }])
+    await createDropboxProvider(config, fetch).postContext({ key: '/Captures' }, note)
+
+    const arg = JSON.parse(
+      (calls[0]?.init.headers as Record<string, string>)['Dropbox-API-Arg'] as string,
+    )
+    expect(arg.mode).toBe('add')
+    expect(arg.autorename).toBe(true)
+    // Muted, unlike the image: the capture already announced itself.
+    expect(arg.mute).toBe(true)
+  })
+
+  test('normalises a folder given without a leading slash', async () => {
+    const { fetch, calls } = stubFetch([{ json: { id: 'id:1' } }])
+    await createDropboxProvider(config, fetch).postContext({ key: 'Captures/' }, note)
+
+    const arg = JSON.parse(
+      (calls[0]?.init.headers as Record<string, string>)['Dropbox-API-Arg'] as string,
+    )
+    expect(arg.path).toBe('/Captures/shot.png.txt')
+  })
+
+  test('reports a refusal', async () => {
+    const { fetch } = stubFetch([{ ok: false, status: 409, json: {} }])
+    expect(
+      isErr(await createDropboxProvider(config, fetch).postContext({ key: '/x' }, note)),
+    ).toBe(true)
+  })
+})

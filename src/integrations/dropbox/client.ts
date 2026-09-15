@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
 import type {
+  ContextNote,
   Identity,
   IntegrationProvider,
   ProviderError,
@@ -169,6 +170,41 @@ export function createDropboxProvider(
           })),
       ]
       return ok(candidates)
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      // Dropbox is the one destination with nowhere to write prose: it stores
+      // files, and its comment APIs were retired. A sidecar text file beside
+      // the image is the honest equivalent — the context travels with the
+      // capture, in the same folder, findable by name.
+      //
+      // `add` + `autorename` matches the image's own upload, so a note never
+      // overwrites an earlier one.
+      const folder = target.key.replace(/\/$/, '')
+      const path = `${folder}/${note.filename}.txt`.replace(/^([^/])/, '/$1')
+
+      const response = await request(
+        fetchImpl,
+        `${CONTENT}/files/upload`,
+        {
+          method: 'POST',
+          headers: {
+            ...auth,
+            'Content-Type': 'application/octet-stream',
+            'Dropbox-API-Arg': escapeApiArg(
+              // `mute: true`, unlike the image: the capture already announced
+              // itself, and a second desktop notification for its metadata is
+              // noise.
+              JSON.stringify({ path, mode: 'add', autorename: true, mute: true }),
+            ),
+          },
+          body: new Blob([note.body], { type: 'text/plain' }),
+        },
+        messageFor,
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

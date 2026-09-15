@@ -26,6 +26,15 @@ export interface ShipSuccess {
   /** Deep link to the item, so the toast can point at it (FR-20). */
   readonly url: string
   readonly context: readonly string[]
+  /**
+   * Non-null when the image landed but its context note did not.
+   *
+   * A separate field rather than a failure, because the capture IS delivered:
+   * saying "failed" would send the user to re-send a screenshot that is
+   * already attached, and saying nothing would quietly drop the context the
+   * user asked for in Settings.
+   */
+  readonly contextWarning: string | null
 }
 
 export interface ShipFailure {
@@ -120,8 +129,24 @@ export async function shipCapture(
   // reproduce the same failure on every later capture.
   await deps.rememberTarget(id, resolved)
 
+  // FR-17. Every enabled toggle ends up here, which is the whole reason the
+  // connectors grew a `postContext`: before it, these lines were computed and
+  // discarded, so the Settings checkboxes changed nothing anyone could see.
+  const context = buildAutoContext(facts, deps.settings.autoContext)
+  let contextWarning: string | null = null
+
+  if (context.length > 0) {
+    const posted = await deps.provider.postContext(resolved, {
+      body: context.join('\n'),
+      // The suffix follows the bytes, so this is `named`, not `filename`.
+      filename: named,
+    })
+    if (isErr(posted)) contextWarning = posted.error.message
+  }
+
   return ok({
     url: deepLink(id, resolved.key, deps.linkContext ?? {}),
-    context: buildAutoContext(facts, deps.settings.autoContext),
+    context,
+    contextWarning,
   })
 }

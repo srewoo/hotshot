@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { err, ok, type Result } from '../../shared/result'
 import type {
+  ContextNote,
   Identity,
   IntegrationProvider,
   ProviderError,
@@ -170,6 +171,37 @@ export function createSlackProvider(
           hint: channel.is_private ? 'private' : 'public',
         }))
       return ok(candidates)
+    },
+
+    async postContext(target: TargetRef, note: ContextNote) {
+      // A follow-up message rather than `initial_comment` on the upload:
+      // `files.completeUploadExternal` takes one, but a failure there fails
+      // the UPLOAD, and the context is never worth losing the screenshot over.
+      const response = await request(
+        fetchImpl,
+        `${BASE}/chat.postMessage`,
+        {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({
+            channel: target.key,
+            // Fenced: Slack linkifies a bare URL and the unfurled preview
+            // pushes the rest of the context out of view in the channel.
+            text: '```\n' + note.body + '\n```',
+            unfurl_links: false,
+            unfurl_media: false,
+          }),
+        },
+        messageFor,
+        NETWORK_MESSAGE,
+      )
+      if (!response.ok) return response
+
+      // A Slack failure is an HTTP 200 with `ok: false`, so the envelope has
+      // to be read here too or a refused message reads as a sent one.
+      const posted = await readEnvelope(response.value, envelope)
+      if (!posted.ok) return posted
+      return ok(undefined)
     },
 
     async attachImage(target: TargetRef, blob: Blob, filename: string) {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { StorageArea } from './token-repo'
+import { DEFAULT_MAX_LOAD_ROUNDS, MAX_LOAD_ROUNDS_LIMIT } from '../shared/geometry/growth-plan'
 
 /**
  * User settings (PRD FR-17, FR-24, FR-26).
@@ -26,6 +27,22 @@ export const settingsSchema = z.object({
     timestamp: z.boolean(),
     userAgent: z.boolean(),
   }),
+  /**
+   * FR-2: how many times a full-page capture scrolls to the bottom and waits
+   * for more content before it measures the page.
+   *
+   * `.catch()` rather than a plain number, because this field did not exist in
+   * 1.1. A required field would fail the whole-object parse for every user who
+   * upgraded, and `read()` answers a failed parse by discarding ALL of their
+   * settings — a new capture option is not worth resetting someone's
+   * destinations and templates.
+   */
+  maxLoadRounds: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_LOAD_ROUNDS_LIMIT)
+    .catch(DEFAULT_MAX_LOAD_ROUNDS),
   anonymousStats: z.boolean(),
 })
 
@@ -37,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   retention: '7d',
   filenameTemplate: '{host}-{date}-{time}',
   titleTemplate: '{title} — {date}',
+  maxLoadRounds: DEFAULT_MAX_LOAD_ROUNDS,
   autoContext: {
     url: true,
     title: true,
