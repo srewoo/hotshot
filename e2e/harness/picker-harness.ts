@@ -1,6 +1,8 @@
 import { buildChain } from '../../src/content/overlay/element-chain'
 import { chooseInitialIndex, walkChain } from '../../src/content/overlay/element-choice'
 import { deepElementFromPoint } from '../../src/content/overlay/deep-hit'
+import { findSuggestions, type SuggestionScan } from '../../src/content/suggest/find-suggestions'
+import { extractPageText } from '../../src/content/suggest/page-text'
 import { encodeGif, type GifInput } from '../../src/content/record/gif-encoder'
 import { trimGif } from '../../src/content/record/recorder-trim'
 import { createCompositor, type CompositorSpec } from '../../src/offscreen/composite'
@@ -58,6 +60,17 @@ declare global {
       startMs: number,
       endMs: number,
     ): Promise<{ size: number; frames: number; decodable: boolean }>
+    /** The REAL suggestion scan against this page's real layout (FR-45). */
+    __hotshotSuggest(
+      crop: { x: number; y: number; width: number; height: number },
+      dpr: number,
+    ): SuggestionScan
+    /** The REAL page-text extraction against this page's real layout (FR-46). */
+    __hotshotPageText(
+      crop: { x: number; y: number; width: number; height: number },
+      dpr: number,
+      redacted: ReadonlyArray<{ x: number; y: number; width: number; height: number }>,
+    ): string
     /** The real pin controller, so pins can be driven end to end. */
     __hotshotPins: {
       add(width: number, height: number): Promise<boolean>
@@ -80,6 +93,15 @@ declare global {
 }
 
 window.__hotshotEncodeGif = encodeGif
+
+window.__hotshotSuggest = (crop, dpr) =>
+  findSuggestions(document, { crop, scale: { zoom: 1, dpr } }, { ownAttribute: 'data-hotshot-overlay' })
+
+window.__hotshotPageText = (crop, dpr, redacted) =>
+  extractPageText(document, { crop, scale: { zoom: 1, dpr } }, {
+    ownAttribute: 'data-hotshot-overlay',
+    redacted,
+  }).text
 
 function viewport() {
   return { width: window.innerWidth, height: window.innerHeight }

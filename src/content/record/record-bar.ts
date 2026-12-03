@@ -7,6 +7,7 @@ import {
   describeOptions,
   type RecordOptions,
 } from './record-options'
+import { fallbackNotice } from './record-format'
 import { mountTrimBar } from './trim-bar'
 
 /**
@@ -114,6 +115,16 @@ export async function mountRecordBar(
         dot.style.background = paused ? 'transparent' : TOKENS.flare
         dot.style.boxShadow = paused ? `inset 0 0 0 2px ${TOKENS.flare}` : 'none'
         pause.textContent = paused ? 'Resume' : 'Pause'
+      },
+      onFormat(choice) {
+        // Said while recording, not discovered later: the user asked for MP4
+        // and must know the file will be a WebM.
+        const notice = fallbackNotice(choice)
+        if (notice) {
+          what.textContent = `${describeOptions(options)} · WebM (MP4 unavailable)`
+          what.title = notice
+          console.warn(`[Hotshot] ${notice}`)
+        }
       },
       onDone(result) {
         teardown()

@@ -18,7 +18,7 @@ export async function shipToDestination(
   provider: ProviderId,
   key: string,
   blob: Blob,
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; message: string; queued: boolean }> {
   const response = (await chrome.runtime.sendMessage({
     kind: 'destinations/ship',
     provider,
@@ -33,6 +33,7 @@ export async function shipToDestination(
     | {
         ok?: boolean
         message?: string
+        queued?: boolean
         destination?: { provider: string; key: string; url?: string }
       }
     | undefined
@@ -46,8 +47,19 @@ export async function shipToDestination(
     })
   }
 
+  // FR-33: unreachable service. The capture was archived before the send, so
+  // mark it as waiting — the Library's "Send again" is the retry.
+  const queued = response?.ok !== true && response?.queued === true
+  if (queued) {
+    void chrome.runtime.sendMessage({
+      kind: 'history/destination',
+      destination: { provider, key, queued: true },
+    })
+  }
+
   return {
     ok: response?.ok === true,
+    queued,
     // A missing response means the worker was terminated mid-send, which is
     // worth saying rather than showing a blank failure.
     message: response?.message ?? 'Hotshot lost contact with the extension. Try again.',

@@ -2,7 +2,9 @@ import { err, isErr, ok, type Result } from '../shared/result'
 import type { IntegrationProvider, TargetRef } from './provider'
 import type { ProviderId } from '../storage/token-repo'
 import type { Settings } from '../storage/settings-repo'
-import { buildAutoContext, renderTitle, type CaptureFacts } from '../shared/capture-context'
+import { buildAutoContext, type CaptureFacts } from '../shared/capture-context'
+import { renderTicketText } from '../shared/ticket-text'
+import { queuedLocallyMessage } from './offline'
 import { renderFilename } from '../storage/filename'
 
 /**
@@ -40,6 +42,11 @@ export interface ShipSuccess {
 export interface ShipFailure {
   readonly kind: string
   readonly message: string
+  /**
+   * True for an offline / DNS failure (FR-33): the capture is kept locally and
+   * can be sent again, but nothing is retried in the background.
+   */
+  readonly queued?: boolean
 }
 
 /**
@@ -100,7 +107,10 @@ export async function shipCapture(
     })
   }
 
-  const title = renderTitle(deps.settings.titleTemplate, facts)
+  // FR-18: per-service title and description templates, over the same facts
+  // as the auto-context.
+  const text = renderTicketText(deps.settings, id, facts)
+  const title = text.title
   const iso = facts.capturedAt.toISOString()
   const filename = renderFilename(deps.settings.filenameTemplate.includes('{title}')
     ? deps.settings.filenameTemplate
@@ -122,6 +132,9 @@ export async function shipCapture(
   if (isErr(attached)) {
     // The connectors already write plain-language messages — Notion's 404 in
     // particular. Rewrapping them here would throw away the useful wording.
+    if (attached.error.kind === 'network') {
+      return err({ kind: 'network', message: queuedLocallyMessage(id), queued: true })
+    }
     return err({ kind: attached.error.kind, message: attached.error.message })
   }
 
@@ -135,9 +148,11 @@ export async function shipCapture(
   const context = buildAutoContext(facts, deps.settings.autoContext)
   let contextWarning: string | null = null
 
-  if (context.length > 0) {
+  const body = text.description?.trim() ? text.description : context.join('\n')
+
+  if (body.trim().length > 0) {
     const posted = await deps.provider.postContext(resolved, {
-      body: context.join('\n'),
+      body,
       // The suffix follows the bytes, so this is `named`, not `filename`.
       filename: named,
     })

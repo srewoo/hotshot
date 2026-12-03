@@ -21,6 +21,7 @@ function recorder() {
     ellipse: (r) => ops.push(`ellipse:${r.x},${r.y},${r.width},${r.height}`),
     disc: (c, radius) => ops.push(`disc:${c.x},${c.y},${radius}`),
     text: (value, at) => ops.push(`text:${value}@${at.x},${at.y}`),
+    stamp: (label, at) => ops.push(`stamp:${label}@${at.x},${at.y}`),
     pixels: () => new Uint8ClampedArray(0),
     putPixels: () => ops.push('putPixels'),
     width: 800,

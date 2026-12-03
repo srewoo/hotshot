@@ -41,7 +41,7 @@ const TOKEN_HELP: Record<ProviderId, string> = {
     'Get a key and token at trello.com/power-ups/admin, then paste them here as key:token — Trello needs both.',
   asana: 'Asana → Settings → Apps → Manage developer apps → Personal access token.',
   dropbox:
-    'Create an app at dropbox.com/developers/apps with files.content.write, then generate an access token.',
+    'Create an app at dropbox.com/developers/apps and enable the files.content.write and sharing.write scopes (add sharing.read for repeat links), then generate an access token. sharing.write is only needed for “Share link”.',
 }
 
 type Status =

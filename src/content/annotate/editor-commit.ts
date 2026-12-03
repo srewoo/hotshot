@@ -139,6 +139,8 @@ export async function commitCapture(
    * on the page rather than a file.
    */
   exportKind: ExportKind = 'png',
+  /** True when a ship/share already put this capture in history (no duplicate row). */
+  alreadyArchived = false,
 ): Promise<EditorResult> {
   const useChosenKind = action === 'download' && exportKind !== 'png'
   const exported = useChosenKind
@@ -148,17 +150,19 @@ export async function commitCapture(
 
   // History always stores the PNG, whatever the download produced: it is the
   // archive copy, and re-opening a JPEG to edit would compound its losses.
-  const archive = exported ? await canvasToBlob(canvas) : blob
+  if (!alreadyArchived) {
+    const archive = exported ? await canvasToBlob(canvas) : blob
 
-  // Recorded first, and deliberately not awaited: the worker owns storage and
-  // filters Incognito, and a slow IndexedDB write must not delay the paste.
-  void chrome.runtime.sendMessage(
-    historyRecord(
-      await blobToDataUrl(archive),
-      { width: canvas.width, height: canvas.height },
-      { url: location.href, title: document.title },
-    ),
-  )
+    // Recorded first, and deliberately not awaited: the worker owns storage and
+    // filters Incognito, and a slow IndexedDB write must not delay the paste.
+    void chrome.runtime.sendMessage(
+      historyRecord(
+        await blobToDataUrl(archive),
+        { width: canvas.width, height: canvas.height },
+        { url: location.href, title: document.title },
+      ),
+    )
+  }
 
   if (action === 'copy') {
     const written = await writeImageToClipboard(blob, browserClipboard())

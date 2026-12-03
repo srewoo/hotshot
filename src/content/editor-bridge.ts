@@ -1,4 +1,4 @@
-import type { DeviceRect } from '../shared/geometry/device-rect'
+import type { DeviceRect, ScaleFactors } from '../shared/geometry/device-rect'
 import type { RecordMode } from './record/recording-state'
 import type { RecordOptions } from './record/record-options'
 
@@ -23,6 +23,8 @@ export interface EditorApi {
     bitmap: ImageBitmap,
     rect: DeviceRect,
     onClose: () => void,
+    /** Set when the crop came straight from a viewport bitmap (FR-45/46). */
+    scale?: ScaleFactors,
   ): Promise<void>
   /** Resolves false when the pin was refused — see `MAX_PINS_PER_TAB`. */
   addPin(blob: Blob): Promise<boolean>

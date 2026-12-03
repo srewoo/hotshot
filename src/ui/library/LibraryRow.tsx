@@ -68,9 +68,14 @@ export function LibraryRow(props: LibraryRowProps) {
         // needed a destination chosen first would be a button that fails.
         <button
           onClick={props.onResend}
-          title={`Send again to ${entry.destination.provider} ${entry.destination.key}`}
+          title={
+            entry.destination.queued
+              ? `Not sent: ${entry.destination.provider} was unreachable. Retry now.`
+              : `Send again to ${entry.destination.provider} ${entry.destination.key}`
+          }
         >
-          Send again
+          {/* FR-33: the capture is kept; this is the retry. */}
+          {entry.destination.queued ? 'Retry send' : 'Send again'}
         </button>
       )}
       <button onClick={props.onSave} title="Save a PNG">

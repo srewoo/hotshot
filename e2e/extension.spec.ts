@@ -347,7 +347,8 @@ test('the popup offers recording sources, all off by default', async ({ page, ex
     {
       kind: 'popup/record',
       mode: 'video',
-      options: { tabAudio: false, microphone: true, webcam: true },
+      // `format` (1.3) is the persisted container preference; MP4 by default.
+      options: { tabAudio: false, microphone: true, webcam: true, format: 'mp4' },
     },
   ])
 })

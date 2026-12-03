@@ -1,4 +1,5 @@
 import type { Settings } from '../storage/settings-repo'
+import { placeholderValues, renderTitleTemplate } from './ticket-template'
 
 /**
  * Auto-captured context (PRD FR-17, Wedge 3) and ticket titles (FR-18).
@@ -19,14 +20,6 @@ export interface CaptureFacts {
 }
 
 export type AutoContextToggles = Settings['autoContext']
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname
-  } catch {
-    return url
-  }
-}
 
 /** ISO 8601 to the second: it sorts lexically and parses everywhere. */
 function isoSeconds(date: Date): string {
@@ -51,23 +44,7 @@ export function buildAutoContext(
 }
 
 export function renderTitle(template: string, facts: CaptureFacts): string {
-  const iso = isoSeconds(facts.capturedAt)
-  const [date = '', timePart = ''] = iso.split('T')
-
-  const tokens: Record<string, string> = {
-    // An untitled page would otherwise yield a ticket called " — 2026-09-02".
-    title: facts.title.trim() || hostOf(facts.url),
-    url: facts.url,
-    host: hostOf(facts.url),
-    date,
-    time: timePart,
-  }
-
-  const rendered = template
-    .replace(/\{(\w+)\}/g, (match, name: string) => tokens[name] ?? match)
-    // An empty substitution otherwise leaves a double space or a dangling dash.
-    .replace(/\s{2,}/g, ' ')
-    .trim()
-
-  return rendered.length > 0 ? rendered : tokens['host'] ?? 'Hotshot capture'
+  const values = placeholderValues(facts)
+  const rendered = renderTitleTemplate(template, values).text
+  return rendered.length > 0 ? rendered : values.host || 'Hotshot capture'
 }

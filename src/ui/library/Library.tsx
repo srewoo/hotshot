@@ -13,6 +13,7 @@ import {
 } from '../../storage/library-query'
 import { libraryApi } from './library-api'
 import { downloadFile } from './download'
+import { ShareLinks } from './ShareLinks'
 import { LibraryRow } from './LibraryRow'
 import { LibraryPreview } from './LibraryPreview'
 
@@ -132,6 +133,8 @@ export function Library() {
           {usage.favourites} favourite{usage.favourites === 1 ? '' : 's'}
         </span>
       </p>
+
+      <ShareLinks />
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '14px 0 8px' }}>
         <input

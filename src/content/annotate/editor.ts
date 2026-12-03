@@ -1,19 +1,27 @@
-import { createCommandList } from './command-list'
 import { renderCommands } from './render'
 import { canvasSurface, TEXT_FONT } from './canvas-surface'
 import { buildToolbar, PALETTE, type ToolbarState } from './toolbar'
+import { createEditorHistory } from './editor-history'
+import { createEditorCrop } from './editor-crop'
+import { createStyleController } from './editor-style'
+import { chromeLocalArea } from '../../storage/token-repo'
+import { createAnnotationPresetsRepo } from '../../storage/annotation-presets-repo'
+import { buildToast } from './toast'
+import { createTextTools } from './text-tools'
+import { createSuggestController } from '../suggest/suggest-controller'
+import { queryAutoRedact, redactedRects } from '../suggest/redacted-rects'
 import { keyIntent, stepWeight } from './editor-keys'
-import { commitCapture, type EditorResult } from './editor-commit'
-import { fitForUpload } from './export-image'
-import { ATTACHMENT_LIMIT_BYTES } from '../../integrations/limits'
 import { buildEditorView } from './editor-view'
 import { buildObjectChrome } from './object-chrome'
 import { createMarkEditing } from './mark-editing'
 import type { MeasureText } from './object-edit'
-import type { DeviceRect } from '../../shared/geometry/device-rect'
+import type { DeviceRect, ScaleFactors } from '../../shared/geometry/device-rect'
 import { mountDestinations } from './destinations-mount'
-import { shipToDestination } from './ship-request'
-import type { ProviderId } from '../../storage/token-repo'
+import { createArchiver } from './editor-archive'
+import type { EditorResult } from './editor-commit'
+import { createDelivery } from './editor-delivery'
+import { fetchShareState } from './share-request'
+import { buildShareMenu } from './share-menu'
 
 /**
  * The in-page annotation editor (PRD FR-7, FR-34, DESIGN §3.3).
@@ -27,7 +35,7 @@ import type { ProviderId } from '../../storage/token-repo'
  * of a few points. Responsibilities are split deliberately — geometry in
  * `object-edit`, the keymap in `editor-keys`, the stage and its transforms in
  * `editor-view`, selection and gestures in `mark-editing`, delivery in
- * `editor-commit` — and this file wires them to the toolbar and destinations.
+ * `editor-commit` / `editor-delivery` — and this file wires them to the toolbar and destinations.
  */
 
 export type { EditorResult } from './editor-commit'
@@ -37,13 +45,23 @@ export async function openEditor(
   source: ImageBitmap,
   rect: DeviceRect,
   onDone: (result: EditorResult) => void,
+  /**
+   * The scale the crop was cut at. Present only for captures taken straight
+   * from one viewport bitmap (region, element), which is what lets the page's
+   * DOM be mapped onto the pixels for suggestions and copy-text (FR-45/46).
+   */
+  scale: ScaleFactors | null = null,
 ): Promise<void> {
-  const commands = createCommandList()
+  const commands = createEditorHistory<ImageBitmap>()
+  // The displayed baseline. Only a crop (FR-12) ever replaces it.
+  let baseline = source
   const state: ToolbarState = {
     tool: 'arrow',
     color: PALETTE[0] as string,
     weight: 2,
     exportKind: 'png',
+    stampLabel: 'Expected',
+    cropMode: 'replace',
   }
 
   let view: ReturnType<typeof buildEditorView>
@@ -58,6 +76,7 @@ export async function openEditor(
   }
 
   const { canvas, context, size } = view
+  const archive = createArchiver(canvas)
   const chrome = buildObjectChrome()
 
   /** Measures in the renderer's own font, so hit boxes match drawn ink. */
@@ -65,6 +84,28 @@ export async function openEditor(
     context.font = TEXT_FONT
     return context.measureText(value).width
   }
+
+  // The bitmap's own size, not `rect`'s: the crop may have been clamped to the
+  // viewport, and the mapping must match the pixels that actually exist.
+  const capture = scale
+    ? { crop: { x: rect.x, y: rect.y, width: source.width, height: source.height }, scale }
+    : null
+  const toast = buildToast()
+  const suggest = createSuggestController({
+    commands,
+    view,
+    capture,
+    toast,
+    repaint: () => repaint(),
+    autoApply: queryAutoRedact,
+    colour: PALETTE[0] as string,
+  })
+  const textTools = createTextTools({
+    canvas,
+    capture,
+    redacted: () => redactedRects(commands.commands()),
+    toast,
+  })
 
   const marks = createMarkEditing({
     root,
@@ -75,11 +116,12 @@ export async function openEditor(
     chrome,
     newId,
     repaint: () => repaint(),
+    onCrop: (from, to) => crop.crop(from, to),
   })
 
   function repaint(): void {
     context.clearRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(source, 0, 0)
+    context.drawImage(baseline, 0, 0)
     const surface = canvasSurface(context, canvas.width, canvas.height)
     const numbers = commands.badgeNumbers()
     const draftId = marks.draftId()
@@ -90,6 +132,7 @@ export async function openEditor(
       draftId ? { ...numbers, [draftId]: Object.keys(numbers).length + 1 } : numbers,
     )
     marks.syncChrome()
+    suggest.sync()
   }
 
   function restyle(patch: { color?: string; weight?: number }): void {
@@ -101,6 +144,8 @@ export async function openEditor(
   }
 
   function rewind(direction: 'undo' | 'redo'): void {
+    // Out of marks to undo: the next step back is over a crop, if there is one (FR-10).
+    if (direction === 'undo' && !commands.canUndo() && crop.undoCrop()) return marks.reset()
     direction === 'undo' ? commands.undo() : commands.redo()
     // The selection may not exist on the other side of an undo.
     marks.reset()
@@ -111,7 +156,7 @@ export async function openEditor(
     // While a text field owns the keyboard, the keymap stands down — this
     // listener is capture-phase on `window`, so it sees keys first and would
     // otherwise eat letters that happen to be tool bindings.
-    if (marks.isTyping() || destinations.isTyping()) return
+    if (marks.isTyping() || destinations.isTyping() || styles.isTyping() || shareMenu.hasFocus()) return
 
     const intent = keyIntent(event)
     if (!intent) return
@@ -127,8 +172,14 @@ export async function openEditor(
       case 'commit':
         return void finish(intent.action)
       case 'tool':
+        // A second press of an armed tool cycles its variant (stamp label, crop mode).
+        if (state.tool === intent.tool) styles.repress(intent.tool)
         state.tool = intent.tool
         return toolbar.setTool(intent.tool)
+      case 'preset':
+        return styles.applyPreset(intent.index)
+      case 'savePreset':
+        return void styles.saveCurrent()
       case 'colour':
         return restyle({ color: PALETTE[intent.index] as string })
       case 'weight':
@@ -140,64 +191,24 @@ export async function openEditor(
       case 'delete':
         marks.deleteSelected()
         return
+      case 'suggest-apply':
+        return suggest.applyAll()
+      case 'copy-text':
+        return void (intent.source === 'page' ? textTools.copyPageText() : textTools.ocrPixels())
     }
   }
 
-  /**
-   * Exports and delivers.
-   *
-   * Nothing touches the DOM before the export. Hiding the selection chrome
-   * first was observed to leave `toBlob`'s callback unfired, so the capture
-   * never encoded and Enter did nothing at all — no error, no delivery. The
-   * chrome is DOM and never reaches the PNG anyway, so it comes down after.
-   */
-  async function finish(action: 'copy' | 'download' | 'pin'): Promise<void> {
-    try {
-      const result = await commitCapture(canvas, action, state.exportKind)
-      chrome.hide()
-      onDone(result)
-    } catch (error: unknown) {
-      // The editor stays open with the work intact, exactly as a failed ship
-      // does (FR-32): a failed export must not also discard the capture.
-      const message = error instanceof Error ? error.message : String(error)
-      console.error(`[Hotshot] the capture could not be delivered: ${message}`)
-      destinations.setStatus('Could not save the capture — nothing was lost, try again.', 'error')
-    }
-  }
+  const { finish, send, share } = createDelivery({
+    canvas,
+    state,
+    archive,
+    hideChrome: () => chrome.hide(),
+    syncChrome: () => marks.syncChrome(),
+    destinations: () => destinations,
+    onDone,
+  })
 
-  async function send(id: ProviderId, key: string): Promise<void> {
-    destinations.setStatus('Sending…', 'busy')
-
-    let blob: Blob
-    let note: string | null = null
-    try {
-      // Compress to the destination's limit BEFORE uploading: a 413 after the
-      // work of annotating is the worst place to learn the file is too big.
-      // Export before hiding the chrome, for the reason documented on `finish`.
-      const fitted = await fitForUpload(canvas, ATTACHMENT_LIMIT_BYTES[id])
-      blob = fitted.blob
-      note = fitted.note
-    } catch (error: unknown) {
-      destinations.setStatus(
-        error instanceof Error ? error.message : 'The capture could not be prepared.',
-        'error',
-      )
-      return
-    }
-
-    chrome.hide()
-    const response = await shipToDestination(id, key, blob)
-    if (!response.ok) {
-      // The capture stays on screen so a failed ship never loses work (FR-32).
-      destinations.setStatus(response.message, 'error')
-      marks.syncChrome()
-      return
-    }
-    // What was given up to fit is reported, never silent.
-    destinations.hidePicker()
-    destinations.setStatus(note ? `Sent — ${note}` : 'Sent', 'ok')
-    setTimeout(() => onDone({ action: 'shipped' }), note ? 2200 : 700)
-  }
+  const shareMenu = buildShareMenu({ loadState: fetchShareState, share })
 
   const toolbar = buildToolbar(
     state,
@@ -215,20 +226,53 @@ export async function openEditor(
     },
     (action) => {
       if (action === 'undo' || action === 'redo') return rewind(action)
+      if (action === 'suggest') return suggest.applyAll()
+      if (action === 'copy-text') return void textTools.copyPageText()
+      if (action === 'ocr') return void textTools.ocrPixels()
       void finish(action)
     },
   )
+
+  const crop = createEditorCrop({
+    view,
+    history: commands,
+    state,
+    getSource: () => baseline,
+    setSource: (bitmap) => {
+      baseline = bitmap
+    },
+    say: (message, tone) => styles.extras.setStatus(message, tone),
+    repaint,
+  })
+
+  const styles = createStyleController({
+    state,
+    repo: createAnnotationPresetsRepo(chromeLocalArea()),
+    restyle,
+  })
+  toolbar.setRow(styles.extras.element)
+  void styles.load()
 
   const destinations = await mountDestinations(root, {
     onSend: (id, key) => void send(id, key),
   })
 
+  destinations.element.append(shareMenu.element)
   marks.bind(canvas)
   window.addEventListener('keydown', onKey, true)
   view.onLayout(marks.syncChrome)
+  view.onLayout(suggest.sync)
   view.dock(toolbar, destinations.element)
 
-  root.append(view.stage, toolbar.element, destinations.element, ...chrome.nodes)
+  root.append(
+    view.stage,
+    toolbar.element,
+    styles.extras.element,
+    destinations.element,
+    ...chrome.nodes,
+    suggest.node,
+    toast.element,
+  )
 
   // Fit the WIDTH by default and let the capture scroll: fitting both axes
   // showed a full-page stitch at 27%, which is annotating a thumbnail.
@@ -237,7 +281,14 @@ export async function openEditor(
   // The toolbar can only be measured once it has been laid out.
   requestAnimationFrame(() => view.dock(toolbar, destinations.element))
 
-  void rect
+  // After first paint, so the scan (bounded to ~100 ms) never delays the editor.
+  setTimeout(() => {
+    suggest.start().catch((error: unknown) => {
+      console.error(`[Hotshot] suggested redactions failed: ${error instanceof Error ? error.message : String(error)}`)
+      toast.show('Suggested redactions are unavailable on this page.', 'error')
+    })
+  }, 0)
+
   void size
 }
 

@@ -3,6 +3,7 @@ import { mountStitchedEditor } from './overlay/stitched-host'
 import { loadEditor } from './editor-bridge'
 import { parseEnvelope, type CaptureMode } from '../shared/messaging/protocol'
 import { isErr } from '../shared/result'
+import { DEFAULT_RECORD_FORMAT, type RecordFormat } from './record/record-format'
 
 /**
  * Content-script entry point.
@@ -28,6 +29,7 @@ function normaliseRecordOptions(value: unknown): {
   tabAudio: boolean
   microphone: boolean
   webcam: boolean
+  format: RecordFormat
 } {
   const options = (typeof value === 'object' && value !== null ? value : {}) as Record<
     string,
@@ -37,6 +39,7 @@ function normaliseRecordOptions(value: unknown): {
     tabAudio: options.tabAudio === true,
     microphone: options.microphone === true,
     webcam: options.webcam === true,
+    format: options.format === 'webm' ? 'webm' : DEFAULT_RECORD_FORMAT,
   }
 }
 

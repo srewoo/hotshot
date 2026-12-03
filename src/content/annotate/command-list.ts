@@ -20,6 +20,9 @@ export type AnnotationTool =
   | 'number'
   | 'highlight'
   | 'redact'
+  | 'blur'
+  | 'stamp'
+  | 'crop'
 
 export interface AnnotationPoint {
   readonly x: number
@@ -47,10 +50,17 @@ type Entry =
   | { readonly op: 'add'; readonly command: AnnotationCommand }
   | { readonly op: 'replace'; readonly command: AnnotationCommand }
   | { readonly op: 'remove'; readonly id: string }
+  /**
+   * Several additions that undo and redo as ONE step. Applying every suggested
+   * redaction must not cost the user one ⌘Z per box to take back.
+   */
+  | { readonly op: 'group'; readonly commands: readonly AnnotationCommand[] }
 
 export interface CommandList {
   commands(): readonly AnnotationCommand[]
   push(command: AnnotationCommand): void
+  /** Adds several marks as a single undoable step. */
+  pushGroup(commands: readonly AnnotationCommand[]): void
   /** Rewrites a mark in place, keeping its position in the draw order. */
   replace(command: AnnotationCommand): void
   remove(id: string): void
@@ -71,6 +81,8 @@ export function createCommandList(): CommandList {
     for (const entry of log.slice(0, cursor)) {
       if (entry.op === 'add') {
         out.push(entry.command)
+      } else if (entry.op === 'group') {
+        out.push(...entry.commands)
       } else if (entry.op === 'replace') {
         const index = out.findIndex((c) => c.id === entry.command.id)
         // An edit to a mark that is no longer there is dropped, not appended:
@@ -97,6 +109,10 @@ export function createCommandList(): CommandList {
 
     push(command) {
       record({ op: 'add', command })
+    },
+
+    pushGroup(commands) {
+      if (commands.length > 0) record({ op: 'group', commands })
     },
 
     replace(command) {

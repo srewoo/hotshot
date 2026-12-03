@@ -61,5 +61,7 @@ export async function commitSelection(
   }
 
   deps.clearChrome()
-  await editor.openCapture(deps.root, bitmap, device, deps.destroy)
+  // The scale rides along so the editor can map the page's DOM onto this
+  // crop for redaction suggestions and copy-text (FR-45/46).
+  await editor.openCapture(deps.root, bitmap, device, deps.destroy, deps.scale)
 }

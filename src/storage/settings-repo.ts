@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { StorageArea } from './token-repo'
+import { DEFAULT_TICKET_TEMPLATES, ticketTemplatesSchema } from '../shared/ticket-template'
 import { DEFAULT_MAX_LOAD_ROUNDS, MAX_LOAD_ROUNDS_LIMIT } from '../shared/geometry/growth-plan'
 
 /**
@@ -43,6 +44,26 @@ export const settingsSchema = z.object({
     .min(0)
     .max(MAX_LOAD_ROUNDS_LIMIT)
     .catch(DEFAULT_MAX_LOAD_ROUNDS),
+  /**
+   * Preferred recording container. `.catch()` for the same reason as
+   * `maxLoadRounds`: absent in older stored settings, and a new field must not
+   * reset the rest. MP4 is a preference only; the recorder falls back to WebM
+   * where Chrome cannot encode it.
+   */
+  recordFormat: z.enum(['mp4', 'webm']).catch('mp4'),
+  /**
+   * Description template and per-service overrides (FR-18 extended). `.catch`
+   * for the same reason as `maxLoadRounds`: a field added after 1.1 must not
+   * reset an upgrader's other settings.
+   */
+  ticketTemplates: ticketTemplatesSchema.catch(DEFAULT_TICKET_TEMPLATES),
+  /**
+   * FR-45: apply suggested redactions the moment the editor opens, instead of
+   * waiting for the user to review and press the key. Off by default — it is a
+   * destructive action — and `.catch(false)` so an older stored record, which
+   * lacks the field, keeps the rest of its settings.
+   */
+  autoApplyRedactions: z.boolean().catch(false),
   anonymousStats: z.boolean(),
 })
 
@@ -55,6 +76,8 @@ export const DEFAULT_SETTINGS: Settings = {
   filenameTemplate: '{host}-{date}-{time}',
   titleTemplate: '{title} — {date}',
   maxLoadRounds: DEFAULT_MAX_LOAD_ROUNDS,
+  recordFormat: 'mp4',
+  ticketTemplates: DEFAULT_TICKET_TEMPLATES,
   autoContext: {
     url: true,
     title: true,
@@ -64,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
     // PII-adjacent in some organisations, so this is the one opt-in field.
     userAgent: false,
   },
+  autoApplyRedactions: false,
   // PRD §9: default-off is the entire basis of the privacy claim. Turning
   // this on must always be a deliberate act by the user.
   anonymousStats: false,
