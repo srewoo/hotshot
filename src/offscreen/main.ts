@@ -1,4 +1,5 @@
 import { createCompositor, type Compositor, type CompositorSpec } from './composite'
+import { registerOcrRoute } from './ocr-route'
 
 /**
  * Offscreen stitcher (Architecture §3, PRD FR-2/FR-5/FR-43).
@@ -85,3 +86,6 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 
   return true // keep the channel open for the async response
 })
+
+// Text recognition shares this document; its engine loads on first use only.
+registerOcrRoute()

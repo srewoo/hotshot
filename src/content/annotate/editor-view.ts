@@ -37,6 +37,8 @@ export interface EditorView {
   zoom(direction: 1 | -1): void
   fitWidth(): void
   fitAll(): void
+  /** Replaces the baseline (FR-12 crop) and resizes the canvas to it. */
+  setSource(bitmap: ImageBitmap): void
   /** The canvas's rendered position, which already accounts for scroll. */
   box(): DOMRect
   canvasPoint(client: { readonly x: number; readonly y: number }): AnnotationPoint
@@ -155,6 +157,14 @@ export function buildEditorView(source: ImageBitmap): EditorView {
     zoom: (direction) => applyScale(zoomBy(current, direction)),
     fitWidth: () => applyScale(fitWidthScale(size, stageSize())),
     fitAll: () => applyScale(fitAllScale(size, stageSize())),
+    setSource(bitmap) {
+      // Resizing a canvas clears it and resets context state; the caller repaints.
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      // `size` is shared by reference with mark-editing, so it is updated in place.
+      Object.assign(size, { width: bitmap.width, height: bitmap.height })
+      applyScale(fitWidthScale(size, stageSize()))
+    },
     box,
     canvasPoint: (client) => canvasPointFrom(client, box(), size),
     slop: (screenPx = HIT_SLOP_SCREEN_PX) => toCanvasDistance(screenPx, box(), size),

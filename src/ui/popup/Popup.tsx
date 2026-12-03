@@ -8,6 +8,9 @@ import {
   describeOptions,
   type RecordOptions,
 } from '../../content/record/record-options'
+import { browserProbe, pickMimeType, type RecordFormat } from '../../content/record/record-format'
+import { createSettingsRepo } from '../../storage/settings-repo'
+import { chromeLocalArea } from '../../storage/token-repo'
 
 /**
  * The popup (DESIGN §3.5): a list, not a card. Its job is to say what the
@@ -26,7 +29,7 @@ const MODES: ReadonlyArray<{ mode: CaptureMode; label: string; keyHint: string }
  * requires a user gesture, and the popup click is one.
  */
 const RECORD_MODES: ReadonlyArray<{ mode: 'video' | 'gif'; label: string; note: string }> = [
-  { mode: 'video', label: 'Record video', note: 'WebM · up to 5 min' },
+  { mode: 'video', label: 'Record video', note: 'MP4 or WebM · up to 5 min' },
   { mode: 'gif', label: 'Record GIF', note: 'up to 60s' },
 ]
 
@@ -44,6 +47,29 @@ export function Popup() {
    * microphone could be live because of a decision made last Tuesday.
    */
   const [recordOptions, setRecordOptions] = useState<RecordOptions>(DEFAULT_RECORD_OPTIONS)
+
+  // Unlike the sources above, the container is a preference, not a privacy
+  // decision, so it is remembered between popups.
+  useEffect(() => {
+    void createSettingsRepo(chromeLocalArea())
+      .read()
+      .then((settings) =>
+        setRecordOptions((current) => ({ ...current, format: settings.recordFormat })),
+      )
+      .catch((error: unknown) => console.error(`[Hotshot] could not read settings: ${String(error)}`))
+  }, [])
+
+  function chooseFormat(format: RecordFormat) {
+    setRecordOptions((current) => ({ ...current, format }))
+    void createSettingsRepo(chromeLocalArea())
+      .update({ recordFormat: format })
+      .catch((error: unknown) => console.error(`[Hotshot] could not save settings: ${String(error)}`))
+  }
+
+  // Chrome below 126 cannot encode MP4; say so before the user records.
+  const mp4Unavailable =
+    recordOptions.format === 'mp4' &&
+    pickMimeType({ format: 'mp4', hasAudio: false, isTypeSupported: browserProbe() }).fellBack
 
   useEffect(() => {
     void (async () => {
@@ -67,7 +93,7 @@ export function Popup() {
   }
 
   const RECORD_TOGGLES: ReadonlyArray<{
-    key: keyof RecordOptions
+    key: 'tabAudio' | 'microphone' | 'webcam'
     label: string
     title: string
   }> = [
@@ -183,6 +209,28 @@ export function Popup() {
               </button>
             ))}
           </span>
+          <span style={{ display: 'flex', gap: 4 }} role="group" aria-label="Video format">
+            {(['mp4', 'webm'] as const).map((format) => (
+              <button
+                key={format}
+                aria-pressed={recordOptions.format === format}
+                onClick={() => chooseFormat(format)}
+                style={{
+                  font: '500 10px/1 var(--hs-sans)',
+                  padding: '4px 6px',
+                  background: recordOptions.format === format ? 'var(--hs-flare)' : 'transparent',
+                  color: recordOptions.format === format ? '#fff' : 'inherit',
+                }}
+              >
+                {format === 'mp4' ? 'MP4' : 'WebM'}
+              </button>
+            ))}
+          </span>
+          {mp4Unavailable ? (
+            <span class="err" role="status" style={{ font: '400 10px/1.3 var(--hs-sans)', width: '100%' }}>
+              MP4 needs Chrome 126 or newer. Videos will be saved as WebM.
+            </span>
+          ) : null}
         </div>
       )}
 

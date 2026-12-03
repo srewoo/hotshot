@@ -2,6 +2,7 @@ import type { DrawSurface } from './render'
 import type { AnnotationPoint } from './command-list'
 import type { CssRect } from '../../shared/geometry/device-rect'
 import { textBounds } from './object-edit'
+import { STAMP_HEIGHT } from './stamps'
 
 /**
  * Binds the tested `DrawSurface` contract to a real 2D context.
@@ -120,6 +121,22 @@ export function canvasSurface(
       context.fillRect(box.x, box.y, box.width, box.height)
       context.fillStyle = fill
       context.fillText(value, at.x, at.y)
+    },
+
+    stamp(label, at) {
+      context.font = TEXT_FONT
+      context.textAlign = 'left'
+      context.textBaseline = 'middle'
+      const width = context.measureText(label).width + 16
+      // Filled in the mark's own colour with a white rule, the same pairing the
+      // step badge uses, so a stamp reads on any underlying pixels.
+      context.fillStyle = fill
+      context.fillRect(at.x, at.y, width, STAMP_HEIGHT)
+      context.strokeStyle = '#FFFFFF'
+      context.lineWidth = 1.5
+      context.strokeRect(at.x, at.y, width, STAMP_HEIGHT)
+      context.fillStyle = '#FFFFFF'
+      context.fillText(label, at.x + 8, at.y + STAMP_HEIGHT / 2)
     },
 
     pixels() {

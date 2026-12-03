@@ -238,3 +238,35 @@ describe('replace', () => {
     expect(list.commands()[0]?.weight).toBe(7)
   })
 })
+
+describe('grouped additions (FR-45)', () => {
+  const redact = (id: string) => ({ ...arrow(id), tool: 'redact' as const })
+
+  test('a group is added in order and undone as one step', () => {
+    const list = createCommandList()
+    list.push(arrow('a'))
+    list.pushGroup([redact('r1'), redact('r2'), redact('r3')])
+    expect(list.commands().map((c) => c.id)).toEqual(['a', 'r1', 'r2', 'r3'])
+
+    list.undo()
+    expect(list.commands().map((c) => c.id)).toEqual(['a'])
+    list.redo()
+    expect(list.commands().map((c) => c.id)).toEqual(['a', 'r1', 'r2', 'r3'])
+  })
+
+  test('an empty group records nothing, so it cannot cost an undo step', () => {
+    const list = createCommandList()
+    list.push(arrow('a'))
+    list.pushGroup([])
+    expect(list.canUndo()).toBe(true)
+    list.undo()
+    expect(list.commands()).toEqual([])
+  })
+
+  test('a member of a group can still be edited or removed individually', () => {
+    const list = createCommandList()
+    list.pushGroup([redact('r1'), redact('r2')])
+    list.remove('r1')
+    expect(list.commands().map((c) => c.id)).toEqual(['r2'])
+  })
+})

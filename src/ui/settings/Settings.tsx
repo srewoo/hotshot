@@ -3,6 +3,8 @@ import { createSettingsRepo, DEFAULT_SETTINGS, type Settings as SettingsShape } 
 import { chromeLocalArea } from '../../storage/token-repo'
 import { renderFilename } from '../../storage/filename'
 import { ServiceBlock } from './ServiceBlock'
+import { TicketTemplates } from './TicketTemplates'
+import { AnonymousShareBlock } from './AnonymousShareBlock'
 
 /**
  * Settings (DESIGN §3.6): a document with bordered service blocks, not a grid
@@ -125,6 +127,24 @@ export function Settings() {
               <option value="30d">30 days</option>
             </select>
           </div>
+          <div class="row">
+            <label for="auto-redact" style={{ display: 'grid', gap: 2 }}>
+              <span>Auto-apply suggested redactions</span>
+              <span class="dim" style={{ fontSize: 11 }}>
+                Hides emails, phone and card numbers, keys, tokens and password fields as soon as
+                the editor opens. Detected on the page, on this machine; undo with ⌘Z. Off, the
+                editor only outlines them for you to review.
+              </span>
+            </label>
+            <input
+              id="auto-redact"
+              type="checkbox"
+              checked={settings.autoApplyRedactions}
+              onChange={(e) =>
+                void patch({ autoApplyRedactions: (e.target as HTMLInputElement).checked })
+              }
+            />
+          </div>
         </div>
       </section>
 
@@ -174,6 +194,11 @@ export function Settings() {
       </section>
 
       <section style={{ marginTop: 28 }}>
+        <h2>Ticket text</h2>
+        <TicketTemplates settings={settings} patch={patch} />
+      </section>
+
+      <section style={{ marginTop: 28 }}>
         <h2>Connected services</h2>
         <p style={{ fontSize: 11 }}>
           Tokens are stored on this machine only, never synced. Each token is unscoped and
@@ -187,6 +212,15 @@ export function Settings() {
         <ServiceBlock id="trello" name="Trello" />
         <ServiceBlock id="asana" name="Asana" />
         <ServiceBlock id="dropbox" name="Dropbox" />
+      </section>
+
+      <section style={{ marginTop: 28 }}>
+        <h2>Share links</h2>
+        <p style={{ fontSize: 11 }}>
+          “Share link” in the editor makes a temporary link. Dropbox links use your connected
+          Dropbox and are deleted after 3 days. The anonymous option uses a third-party host.
+        </p>
+        <AnonymousShareBlock />
       </section>
 
       <section style={{ marginTop: 28 }}>

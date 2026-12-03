@@ -1408,7 +1408,9 @@ bare letter must be unique. It is.
 | `Esc` | Disarm tool; if no tool armed, cancel capture | — |
 
 Bare-letter set used in S2: `A B D E F H K L M N P R T V` — 14 keys, all
-distinct. Free bare letters remaining: `C G I J O Q S U W X Y Z`.
+distinct. Free bare letters remaining: `C O S Y Z`. `G I J U` (editor tools and
+presets) and `Q W X` (page text, OCR, suggested redactions) are bound in S3 only —
+see "S3 additions". `C` and `S` are reserved; `Y` is held.
 
 #### S3 — Editor tab
 
@@ -1425,6 +1427,34 @@ minus the mode and geometry rows, plus:
 | `⌘+` / `⌘-` / `⌘0` / `⌘9` | Zoom in / out / 100% / fit |
 | `Tab` | Cycle annotations on canvas |
 | `Esc` | Return to the select tool |
+| `X` | Apply **all** suggested redactions (PRD FR-45) — one undo step; each outline has its own `×` to dismiss |
+| `Q` | Copy the **page's text** inside the capture (PRD FR-46, tier 1); falls back to OCR if the page has none |
+| `W` | Copy text by **OCR of the pixels** (PRD FR-46, tier 2, local Tesseract) |
+
+`X`, `Q` and `W` are claimed from the free bare letters in S3 (`Y` is held in reserve). Letters `U G S J C I` are
+allocated to a parallel feature and must not be used here. All three are bare keys, so they stand down while a text
+field owns the keyboard and, like every bare key, pass straight through when a modifier is held (FR-29).
+
+#### S3 additions — blur, stamp, crop, style presets
+
+Bare keys added to the in-page editor. Every one was audited against the S2
+letter set above, the S5/S6 bare letters (scopes that are never co-live with S3),
+the "contested keys" register below, and the keys held back for the auto-redact
+and OCR work (`X` `Y` `Q` `W`). `C` and `S` were deliberately **not** used:
+`C` is "not bound bare anywhere" by the resolution below, and `S` is "re-enter
+selection" (PRD FR-35). The surviving candidates were `G` `I` `J` `U`.
+
+| Key | Action | Notes |
+|---|---|---|
+| `G` | **Blur** tool (destructive) | `G` for gaussian. For de-emphasis only; the tooltip says so and points at `K`. Redact stays the secure option. Rendered through the pixel buffer and replayed from the command list exactly as redact is (FR-10), so it costs no snapshot. |
+| `I` | **Stamp** tool; pressing `I` again while armed cycles the label | Labelled callout badges: Expected, Actual, Bug, Fixed, Before, After, then the user's own (max 8, 24 chars each). A vector command: undoable, movable, deletable. Re-press-to-cycle keeps the key state-independent — arming never depends on mode (constraint (b)). |
+| `J` | **Crop** tool (FR-12); pressing `J` again cycles its mode | Modes: `replace` (destructive; snapshots the baseline, max 3 per FR-10), `extract → file`, `extract → clipboard` (the FR-12 second image; original untouched, no snapshot). The 4th undo past the oldest crop is refused with a named message. |
+| `U` | Save the current colour + weight into the next user preset slot | `U` for "user preset". First empty slot, then rotating. |
+| `⇧1` … `⇧6` | Apply style preset 1–6 | Slots 1–3 are built in: **Bug** (red/heavy), **Review** (amber/medium), **Note** (blue/light). Slots 4–6 are the user's. Same physical keys as the palette (`1`–`6`), one modifier apart. `⇧0` is still fit. |
+
+Bare-letter set used in S3 after these additions: `A B F G H I J K L N O T U`
+(+ `V`/`P`/`D`/`E`/`M`/`R` reserved by S2). Free in S3: `C S Q W X Y Z`, of which
+`C` and `S` are *reserved*, and `Q W X Y` are allocated to other features.
 
 #### S4 — Destination picker (modal)
 

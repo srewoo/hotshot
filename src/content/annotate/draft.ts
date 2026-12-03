@@ -20,7 +20,7 @@ import type { AnnotationCommand } from './command-list'
 const MIN_PATH_PX = 3
 
 /** Tools placed with a single click, which have no drag to measure. */
-const PLACED_TOOLS = new Set<AnnotationCommand['tool']>(['number', 'text'])
+const PLACED_TOOLS = new Set<AnnotationCommand['tool']>(['number', 'text', 'stamp'])
 
 export function isMeaningfulDraft(draft: AnnotationCommand): boolean {
   if (PLACED_TOOLS.has(draft.tool)) return true

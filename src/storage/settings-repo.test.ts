@@ -22,6 +22,32 @@ function fakeArea(): StorageArea & { data: Record<string, unknown> } {
   }
 }
 
+describe('recordFormat', () => {
+  test('defaults to mp4 and round-trips an update', async () => {
+    const repo = createSettingsRepo(fakeArea())
+    expect((await repo.read()).recordFormat).toBe('mp4')
+    await repo.update({ recordFormat: 'webm' })
+    expect((await repo.read()).recordFormat).toBe('webm')
+  })
+
+  test('settings stored before the field existed keep everything else', async () => {
+    const area = fakeArea()
+    const { recordFormat: _omit, ...legacy } = DEFAULT_SETTINGS
+    area.data['hotshot.settings'] = { ...legacy, retention: '30d' }
+    const read = await createSettingsRepo(area).read()
+    expect(read.retention).toBe('30d')
+    expect(read.recordFormat).toBe('mp4')
+  })
+
+  test('an invalid stored value falls back to mp4 without discarding other settings', async () => {
+    const area = fakeArea()
+    area.data['hotshot.settings'] = { ...DEFAULT_SETTINGS, retention: '30d', recordFormat: 'avi' }
+    const read = await createSettingsRepo(area).read()
+    expect(read.recordFormat).toBe('mp4')
+    expect(read.retention).toBe('30d')
+  })
+})
+
 describe('defaults', () => {
   test('auto-context fields default on, except user agent', () => {
     // FR-17: the user agent is PII-adjacent in some organisations, so it is
@@ -96,5 +122,35 @@ describe('settings repo', () => {
   test('stores under a single namespaced key', async () => {
     await createSettingsRepo(area).update({ retention: '30d' })
     expect(Object.keys(area.data)).toEqual(['hotshot.settings'])
+  })
+})
+
+describe('autoApplyRedactions (FR-45)', () => {
+  test('defaults OFF — a destructive edit must be opted into', () => {
+    expect(DEFAULT_SETTINGS.autoApplyRedactions).toBe(false)
+  })
+
+  test('round-trips through update', async () => {
+    const area = fakeArea()
+    const repo = createSettingsRepo(area)
+    await repo.update({ autoApplyRedactions: true })
+    expect((await repo.read()).autoApplyRedactions).toBe(true)
+  })
+
+  test('a record from before the field existed keeps its other settings', async () => {
+    const area = fakeArea()
+    const { autoApplyRedactions: _omitted, ...legacy } = { ...DEFAULT_SETTINGS, retention: '30d' as const }
+    await area.set({ 'hotshot.settings': legacy })
+
+    const settings = await createSettingsRepo(area).read()
+    expect(settings.autoApplyRedactions).toBe(false)
+    // The upgrade must not reset the user's other choices.
+    expect(settings.retention).toBe('30d')
+  })
+
+  test('a non-boolean stored value falls back to OFF rather than truthy', async () => {
+    const area = fakeArea()
+    await area.set({ 'hotshot.settings': { ...DEFAULT_SETTINGS, autoApplyRedactions: 'yes' } })
+    expect((await createSettingsRepo(area).read()).autoApplyRedactions).toBe(false)
   })
 })

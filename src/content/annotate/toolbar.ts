@@ -1,6 +1,8 @@
 import { el, TOKENS } from '../overlay/overlay-chrome'
 import type { AnnotationTool } from './command-list'
 import type { ExportKind } from './export-image'
+import type { CropMode } from './crop'
+import { PALETTE, WEIGHTS } from './palette'
 
 /**
  * The annotation toolbar (DESIGN §3.2, PRD FR-7/FR-10/FR-11).
@@ -16,12 +18,14 @@ export interface ToolSpec {
   readonly code: string
   readonly label: string
   readonly glyph: string
+  /** Extra tooltip text, for tools whose limits the user must be told about. */
+  readonly hint?: string
 }
 
 export const TOOLS: readonly ToolSpec[] = [
   { tool: 'arrow', key: 'A', code: 'KeyA', label: 'Arrow', glyph: '↗' },
   { tool: 'line', key: 'L', code: 'KeyL', label: 'Line', glyph: '╱' },
-  { tool: 'rect', key: 'R', code: 'KeyB', label: 'Rectangle', glyph: '▭' },
+  { tool: 'rect', key: 'B', code: 'KeyB', label: 'Rectangle', glyph: '▭' },
   { tool: 'ellipse', key: 'O', code: 'KeyO', label: 'Ellipse', glyph: '◯' },
   { tool: 'freehand', key: 'F', code: 'KeyF', label: 'Freehand', glyph: '∿' },
   { tool: 'text', key: 'T', code: 'KeyT', label: 'Text', glyph: 'T' },
@@ -29,20 +33,21 @@ export const TOOLS: readonly ToolSpec[] = [
   { tool: 'highlight', key: 'H', code: 'KeyH', label: 'Highlight', glyph: '▬' },
   // `K`, not `R`: region mode owns `R`, and a tool key must never depend on
   // which mode the user happens to be in.
-  { tool: 'redact', key: 'K', code: 'KeyK', label: 'Redact', glyph: '▓' },
+  { tool: 'redact', key: 'K', code: 'KeyK', label: 'Redact', glyph: '▓',
+    hint: 'permanently pixelates - the secure way to hide sensitive data' },
+  // Blur is DE-EMPHASIS, not privacy (see blur.ts); the tooltip says so because
+  // a user who reaches for "blur" to hide a password must be pointed at `K`.
+  { tool: 'blur', key: 'G', code: 'KeyG', label: 'Blur', glyph: '◌',
+    hint: 'de-emphasis only, NOT secure - use Redact (K) to hide sensitive data' },
+  // `I`, not `S`/`C`: DESIGN §7.2 reserves bare `S` (re-enter selection) and
+  // withdraws bare `C`. Pressing it again cycles the label.
+  { tool: 'stamp', key: 'I', code: 'KeyI', label: 'Stamp', glyph: '⚑',
+    hint: 'press again to cycle the label' },
+  { tool: 'crop', key: 'J', code: 'KeyJ', label: 'Crop', glyph: '⌗',
+    hint: 'drag an area; press again to change what crop does' },
 ]
 
-/** FR-11: six opinionated colours, keys 1–6. No picker — a picker is a mouse tax. */
-export const PALETTE: readonly string[] = [
-  '#FF5A00',
-  '#C4321E',
-  '#D9A400',
-  '#3FA46A',
-  '#1F6FEB',
-  '#0E0E0D',
-]
-
-export const WEIGHTS: readonly number[] = [2, 4, 7]
+export { PALETTE, WEIGHTS }
 
 /**
  * Export kinds offered on the bar (FR-39, "better export options").
@@ -57,12 +62,26 @@ export const EXPORT_KINDS: ReadonlyArray<{ kind: ExportKind; label: string; titl
   { kind: 'pdf', label: 'PDF', title: 'Paged document — a long capture becomes several pages' },
 ]
 
+export type ToolbarAction =
+  | 'undo'
+  | 'redo'
+  | 'copy'
+  | 'download'
+  | 'pin'
+  | 'suggest'
+  | 'copy-text'
+  | 'ocr'
+
 export interface ToolbarState {
   tool: AnnotationTool
   color: string
   weight: number
   /** What ⏎ and the download button produce (FR-39). */
   exportKind: ExportKind
+  /** The label the next stamp is placed with. */
+  stampLabel: string
+  /** What dragging with the crop tool does (FR-12). */
+  cropMode: CropMode
 }
 
 export interface Toolbar {
@@ -71,15 +90,18 @@ export interface Toolbar {
   setColor(color: string): void
   setExportKind(kind: ExportKind): void
   position(selection: DOMRect, viewport: { width: number; height: number }): void
+  /** A second row (presets, stamp, crop) that rides directly above the bar. */
+  setRow(row: HTMLElement): void
 }
 
 const TOOLBAR_HEIGHT = 40
 const GAP = 8
+const ROW_HEIGHT = 32
 
 export function buildToolbar(
   state: ToolbarState,
   onChange: (next: Partial<ToolbarState>) => void,
-  onAction: (action: 'undo' | 'redo' | 'copy' | 'download' | 'pin') => void,
+  onAction: (action: ToolbarAction) => void,
 ): Toolbar {
   const bar = el('div', {
     position: 'fixed',
@@ -115,7 +137,10 @@ export function buildToolbar(
   }
 
   for (const spec of TOOLS) {
-    const button = chip(spec.glyph, `${spec.label} (${spec.key})`)
+    const button = chip(
+      spec.glyph,
+      `${spec.label} (${spec.key})${spec.hint ? ` - ${spec.hint}` : ''}`,
+    )
     button.addEventListener('click', () => onChange({ tool: spec.tool }))
     buttons.set(spec.tool, button)
     bar.append(button)
@@ -151,6 +176,20 @@ export function buildToolbar(
     ['⌦', 'redo', 'Redo (⇧⌘Z)'],
   ] as const) {
     const button = chip(label, title)
+    button.addEventListener('click', () => onAction(action))
+    bar.append(button)
+  }
+
+  bar.append(divider())
+
+  // Privacy and text (FR-45, FR-46). Keys X / Q / W, in `editor-keys`.
+  for (const [label, action, title] of [
+    ['▒', 'suggest', 'Apply all suggested redactions (X)'],
+    ['Aa', 'copy-text', 'Copy page text (Q)'],
+    ['OCR', 'ocr', 'Copy text by reading the pixels (W)'],
+  ] as const) {
+    const button = chip(label, title)
+    if (label === 'OCR') button.style.font = `600 9px/1 ${TOKENS.mono}`
     button.addEventListener('click', () => onAction(action))
     bar.append(button)
   }
@@ -213,6 +252,8 @@ export function buildToolbar(
     }
   }
 
+  let row: HTMLElement | null = null
+
   setTool(state.tool)
   setColor(state.color)
   setExportKind(state.exportKind)
@@ -233,6 +274,13 @@ export function buildToolbar(
 
       bar.style.top = `${top}px`
       bar.style.left = `${left}px`
+      if (row) {
+        row.style.top = `${top - ROW_HEIGHT - 4}px`
+        row.style.left = `${left}px`
+      }
+    },
+    setRow(next) {
+      row = next
     },
   }
 }

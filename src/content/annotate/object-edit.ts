@@ -1,6 +1,7 @@
 import type { CssRect } from '../../shared/geometry/device-rect'
 import type { AnnotationCommand, AnnotationPoint } from './command-list'
 import { ARROW_HEAD_PX, BADGE_RADIUS } from './render'
+import { stampBounds } from './stamps'
 
 /**
  * Editing marks after they are drawn (PRD FR-7, FR-34 applied to annotations).
@@ -98,8 +99,12 @@ export function boundsOf(command: AnnotationCommand, measure: MeasureText): CssR
     case 'text':
       return textBounds(command.text ?? '', first, measure)
 
+    case 'stamp':
+      return stampBounds(command.text ?? '', first, measure)
+
     case 'highlight':
     case 'redact':
+    case 'blur':
       // Fills, not strokes: the rect IS the ink, so it gets no padding.
       return second ? rectFromPoints(first, second) : EMPTY
 
@@ -160,8 +165,10 @@ function hitsCommand(
       return Math.hypot(point.x - first.x, point.y - first.y) <= BADGE_RADIUS + tolerance
 
     case 'text':
+    case 'stamp':
     case 'highlight':
     case 'redact':
+    case 'blur':
       // Filled or plated marks are grabbed anywhere inside them.
       return inside(inflate(boundsOf(command, measure), tolerance), point)
 
@@ -269,5 +276,5 @@ export function restyleCommand(
  * nothing legible is worse than offering none.
  */
 export function isResizable(command: AnnotationCommand): boolean {
-  return command.tool !== 'number' && command.tool !== 'text'
+  return command.tool !== 'number' && command.tool !== 'text' && command.tool !== 'stamp'
 }

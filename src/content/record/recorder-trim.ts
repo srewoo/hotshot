@@ -1,4 +1,5 @@
 import { encodeGif } from './gif-encoder'
+import { browserProbe, fallbackBlobType, pickMimeType, extensionForMime } from './record-format'
 import { clampRange, frameRange, isTrimmed, isUsableRange, type TrimRange } from './trim'
 
 /**
@@ -9,11 +10,18 @@ import { clampRange, frameRange, isTrimmed, isUsableRange, type TrimRange } from
  *
  *   GIF   is a list of frames, so a trim is a slice and a re-encode of fewer
  *         frames. Exact and fast.
- *   WebM  has no seekable frame index a page can address, so trimming means
+ *   WebM / MP4
+ *         have no frame index a page can address, so trimming means
  *         replaying the recording into a canvas and re-encoding what passes.
  *         That takes about as long as the trimmed span itself, and it is a
  *         generational loss — which is why an UNTRIMMED recording is returned
  *         untouched rather than pointlessly round-tripped.
+ *
+ *         The re-encode keeps the source's container (an MP4 stays an MP4)
+ *         when this Chrome can encode it, else it falls back to WebM. The
+ *         returned blob's type is the truth, so callers derive the file
+ *         extension from it. The canvas path carries video only: audio was
+ *         never preserved by a trim, in either container.
  */
 
 export interface TrimmedGifSource {
@@ -40,15 +48,8 @@ export function trimGif(source: TrimmedGifSource, range: TrimRange): Blob {
   return new Blob([gif.slice().buffer as ArrayBuffer], { type: 'image/gif' })
 }
 
-function pickMimeType(): string {
-  for (const type of ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
-    if (MediaRecorder.isTypeSupported(type)) return type
-  }
-  return ''
-}
-
 /**
- * Re-encodes a WebM between two points.
+ * Re-encodes a WebM or MP4 between two points.
  *
  * Plays the source into a canvas and records the canvas. The alternative —
  * rewriting the container's cues by hand — means implementing enough of Matroska
@@ -78,7 +79,11 @@ export async function trimVideo(source: Blob, range: TrimRange, durationMs: numb
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Could not acquire a 2D context to trim the recording.')
 
-    const mimeType = pickMimeType()
+    const mimeType = pickMimeType({
+      format: extensionForMime(source.type),
+      hasAudio: false,
+      isTypeSupported: browserProbe(),
+    }).mimeType
     const stream = canvas.captureStream(30)
     const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
     const chunks: Blob[] = []
@@ -88,7 +93,7 @@ export async function trimVideo(source: Blob, range: TrimRange, durationMs: numb
 
     const done = new Promise<Blob>((resolve) => {
       recorder.addEventListener('stop', () =>
-        resolve(new Blob(chunks, { type: mimeType || 'video/webm' })),
+        resolve(new Blob(chunks, { type: mimeType || fallbackBlobType(extensionForMime(source.type)) })),
       )
     })
 

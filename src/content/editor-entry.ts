@@ -14,7 +14,7 @@ import type { EditorApi } from './editor-bridge'
  */
 
 const api: EditorApi = {
-  async openCapture(root, bitmap, rect, onClose) {
+  async openCapture(root, bitmap, rect, onClose, scale) {
     await openEditor(root, bitmap, rect, (result) => {
       if (result.action === 'download' && result.blob) {
         // The filename template ends in `.png`; an export swaps the suffix so
@@ -27,7 +27,7 @@ const api: EditorApi = {
       if (result.action === 'pin' && result.blob) void addPin(result.blob)
       bitmap.close()
       onClose()
-    })
+    }, scale ?? null)
   },
 
   addPin,

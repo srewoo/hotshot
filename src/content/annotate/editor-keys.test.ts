@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { keyIntent, stepWeight } from './editor-keys'
+import { keyIntent, stepWeight, TEXT_KEY_CODES } from './editor-keys'
 import { PALETTE, TOOLS, WEIGHTS } from './toolbar'
 
 /**
@@ -91,7 +91,7 @@ describe('keyIntent', () => {
   )
 
   test('an unbound key produces no intent', () => {
-    expect(keyIntent({ code: 'KeyQ' })).toBeNull()
+    expect(keyIntent({ code: 'KeyY' })).toBeNull()
     expect(keyIntent({ code: 'F5' })).toBeNull()
     expect(keyIntent({ code: 'Space' })).toBeNull()
   })
@@ -109,8 +109,43 @@ describe('keyIntent', () => {
       'Delete',
       'Enter',
       'Escape',
+      ...Object.values(TEXT_KEY_CODES),
     ]
     expect(new Set(codes).size).toBe(codes.length)
+  })
+})
+
+/** FR-45 / FR-46, and the key allocation recorded in DESIGN §7.2 (S3). */
+describe('suggested-redaction and copy-text keys', () => {
+  test('X applies every suggested redaction', () => {
+    expect(keyIntent({ code: 'KeyX' })).toEqual({ kind: 'suggest-apply' })
+  })
+
+  test('Q copies the page text, W reads the pixels', () => {
+    expect(keyIntent({ code: 'KeyQ' })).toEqual({ kind: 'copy-text', source: 'page' })
+    expect(keyIntent({ code: 'KeyW' })).toEqual({ kind: 'copy-text', source: 'ocr' })
+  })
+
+  test('only X, Q and W are claimed — the editor-tool letters never resolve to a text intent', () => {
+    expect(Object.values(TEXT_KEY_CODES).sort()).toEqual(['KeyQ', 'KeyW', 'KeyX'])
+    const textKinds = new Set(['suggest-apply', 'copy-text'])
+    // G I J U belong to blur/stamp/crop/presets; S, C and Y are reserved.
+    for (const code of ['KeyU', 'KeyG', 'KeyJ', 'KeyI']) {
+      expect(keyIntent({ code }), code).not.toBeNull()
+      expect(textKinds.has(keyIntent({ code })?.kind ?? ''), code).toBe(false)
+    }
+    for (const code of ['KeyS', 'KeyC', 'KeyY']) expect(keyIntent({ code }), code).toBeNull()
+  })
+
+  test('none of the three collides with a tool key (DESIGN §7.2 constraint c)', () => {
+    const toolCodes = new Set(TOOLS.map((t) => t.code))
+    for (const code of Object.values(TEXT_KEY_CODES)) expect(toolCodes.has(code)).toBe(false)
+  })
+
+  test.each(['KeyX', 'KeyQ', 'KeyW'])('a modified %s is left to the browser', (code) => {
+    expect(keyIntent({ code, metaKey: true })).toBeNull()
+    expect(keyIntent({ code, ctrlKey: true })).toBeNull()
+    expect(keyIntent({ code, altKey: true })).toBeNull()
   })
 })
 

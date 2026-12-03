@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sensitive text fixture</title>
+<style>
+  body{margin:0;font:16px/20px system-ui;background:#fff}
+  *{box-sizing:border-box}
+  .row{position:absolute;left:40px;white-space:nowrap}
+  input{position:absolute;left:40px;width:260px;height:28px;font:16px system-ui}
+  #cover{position:absolute;left:0;top:380px;width:600px;height:60px;background:#fff}
+</style>
+</head><body>
+<div class="row" style="top:40px">Contact: <span id="email">jane.doe@example.com</span></div>
+<div class="row" style="top:80px">Card <span id="card">4111 1111 1111 1111</span> exp 12/30</div>
+<div class="row" style="top:120px">Order <span id="order">4155552671</span> placed 2026-09-02 &mdash; plain text stays</div>
+<div class="row" style="top:160px">Token <span id="jwt">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c</span></div>
+<div class="row" style="top:200px">Server <span id="ip">203.0.113.9</span> and loopback 127.0.0.1</div>
+<input id="password" type="password" value="hunter2" style="top:240px">
+<input id="text" type="text" value="nothing sensitive" style="top:280px">
+<div class="row" style="top:330px" id="host"></div>
+<div class="row" style="top:400px"><span id="covered">hidden@example.com</span></div>
+<div id="cover"></div>
+<div class="row" style="top:1400px"><span id="far">far.away@example.com</span></div>
+<script>
+  const root = document.getElementById('host').attachShadow({ mode: 'open' })
+  root.innerHTML = 'Shadow: <span id="shadow-email">shadow.user@example.com</span>'
+</script>
+<script src="../../harness/bundle.js"></script>
+</body></html>

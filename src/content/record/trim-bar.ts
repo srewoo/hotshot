@@ -2,6 +2,7 @@ import { el, TOKENS } from '../overlay/overlay-chrome'
 import { HOTSHOT_HOST_ATTRIBUTE } from '../overlay/element-chain'
 import { downloadBlob } from '../download'
 import { trimGif, trimVideo } from './recorder-trim'
+import { extensionForMime } from './record-format'
 import {
   clampRange,
   formatPosition,
@@ -150,7 +151,7 @@ export async function mountTrimBar(result: RecordingResult): Promise<void> {
           result.gifSource !== undefined
             ? // A GIF is a list of frames, so a trim is an exact re-slice.
               trimGif(result.gifSource, range)
-            : // A WebM has to be replayed and re-encoded; see recorder-trim.
+            : // A WebM/MP4 has to be replayed and re-encoded; see recorder-trim.
               await trimVideo(result.blob, range, result.durationMs)
       }
     } catch (error: unknown) {
@@ -164,7 +165,10 @@ export async function mountTrimBar(result: RecordingResult): Promise<void> {
     }
 
     const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-')
-    downloadBlob(blob, `${location.hostname}-${stamp}.${result.extension}`)
+    // A trimmed video may have fallen back to another container, so the
+    // extension follows the blob that is actually being saved.
+    const extension = result.extension === 'gif' ? 'gif' : extensionForMime(blob.type)
+    downloadBlob(blob, `${location.hostname}-${stamp}.${extension}`)
     teardown()
   }
 

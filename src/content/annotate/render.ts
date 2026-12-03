@@ -1,6 +1,8 @@
 import type { CssRect } from '../../shared/geometry/device-rect'
 import type { AnnotationCommand, AnnotationPoint } from './command-list'
 import { pixelateRegion } from './redact'
+import { blurRegion } from './blur'
+import { stampText } from './stamps'
 
 /**
  * Draws the command list (PRD FR-7, FR-8, FR-11).
@@ -20,6 +22,8 @@ export interface DrawSurface {
   ellipse(rect: CssRect): void
   disc(centre: AnnotationPoint, radius: number): void
   text(value: string, at: AnnotationPoint): void
+  /** A filled, labelled callout plate anchored at its top-left corner. */
+  stamp(label: string, at: AnnotationPoint): void
   pixels(): Uint8ClampedArray
   putPixels(data: Uint8ClampedArray): void
   readonly width: number
@@ -72,6 +76,33 @@ export function renderCommands(
         const data = surface.pixels()
         pixelateRegion(data, surface.width, rectFrom(first, second))
         surface.putPixels(data)
+        break
+      }
+
+      case 'blur': {
+        if (!first || !second) break
+        // Pixel buffer, never a CSS filter, for the same reason as redact: the
+        // export must contain the blurred values and nothing else. Unlike
+        // redact it is for de-emphasis only - see blur.ts.
+        const data = surface.pixels()
+        blurRegion(data, surface.width, rectFrom(first, second))
+        surface.putPixels(data)
+        break
+      }
+
+      case 'stamp': {
+        if (!first || !command.text) break
+        surface.setFill(command.color)
+        surface.stamp(stampText(command.text), first)
+        break
+      }
+
+      case 'crop': {
+        if (!first || !second) break
+        // Only ever a DRAFT: releasing the pointer applies the crop and the
+        // command is discarded, so this outline never reaches an export.
+        surface.setStroke('#FFFFFF', 2)
+        surface.rect(rectFrom(first, second))
         break
       }
 

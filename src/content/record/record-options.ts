@@ -1,4 +1,5 @@
 import type { RecordMode } from './recording-state'
+import { DEFAULT_RECORD_FORMAT, type RecordFormat } from './record-format'
 
 /**
  * What a recording captures, beyond the screen (PRD §10 v1.1).
@@ -16,12 +17,15 @@ export interface RecordOptions {
   readonly microphone: boolean
   /** A camera bubble composited into a corner. */
   readonly webcam: boolean
+  /** Requested container. MP4 is best-effort: the recorder falls back to WebM. */
+  readonly format: RecordFormat
 }
 
 export const DEFAULT_RECORD_OPTIONS: RecordOptions = {
   tabAudio: false,
   microphone: false,
   webcam: false,
+  format: DEFAULT_RECORD_FORMAT,
 }
 
 /**

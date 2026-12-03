@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest'
-import { writeImageToClipboard, type ClipboardTarget } from './clipboard'
+import {
+  writeImageToClipboard,
+  writeTextToClipboard,
+  type ClipboardTarget,
+  type TextClipboardTarget,
+} from './clipboard'
 import { isErr, isOk } from '../shared/result'
 
 /**
@@ -95,5 +100,46 @@ describe('writeImageToClipboard', () => {
     await writeImageToClipboard(blob(), t)
 
     expect(settled).toBe(true)
+  })
+})
+
+/** FR-46: the text write follows the image write's placement and focus rule. */
+describe('writeTextToClipboard', () => {
+  const textTarget = (overrides: Partial<TextClipboardTarget> = {}): TextClipboardTarget => ({
+    hasFocus: () => true,
+    writeText: vi.fn(async () => undefined),
+    ...overrides,
+  })
+
+  test('writes the text when the document is focused', async () => {
+    const t = textTarget()
+    const result = await writeTextToClipboard('hello\nworld', t)
+    expect(isOk(result)).toBe(true)
+    expect(t.writeText).toHaveBeenCalledWith('hello\nworld')
+  })
+
+  test('refuses empty text rather than clearing the clipboard', async () => {
+    const t = textTarget()
+    const result = await writeTextToClipboard('', t)
+    expect(isErr(result) && result.error.reason).toBe('empty')
+    expect(t.writeText).not.toHaveBeenCalled()
+  })
+
+  test('refuses when the page is not focused, with a reason the user can act on', async () => {
+    const t = textTarget({ hasFocus: () => false })
+    const result = await writeTextToClipboard('hello', t)
+    expect(isErr(result) && result.error.reason).toBe('not-focused')
+    expect(t.writeText).not.toHaveBeenCalled()
+  })
+
+  test('reports a rejected write, and the detail never contains the text', async () => {
+    const t = textTarget({
+      writeText: vi.fn(async () => {
+        throw new Error('NotAllowedError: Document is not focused.')
+      }),
+    })
+    const result = await writeTextToClipboard('private words', t)
+    expect(isErr(result) && result.error.reason).toBe('write-failed')
+    expect(isErr(result) && result.error.detail).not.toContain('private words')
   })
 })

@@ -1,5 +1,8 @@
 import { registerCaptureRoutes } from './capture'
 import { registerLibraryRoutes } from './library-routes'
+import { registerShareRoutes } from './share-routes'
+import { registerOcrRoutes } from './ocr-routes'
+import { registerSettingsRoutes } from './settings-routes'
 
 /**
  * Service worker: event wiring only (Architecture §3).
@@ -54,3 +57,6 @@ chrome.runtime.onInstalled.addListener((details) => {
 
 registerCaptureRoutes()
 registerLibraryRoutes()
+registerShareRoutes()
+registerOcrRoutes()
+registerSettingsRoutes()

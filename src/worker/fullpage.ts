@@ -6,6 +6,7 @@ import {
   type CaptureBand,
 } from '../offscreen/tile-plan'
 import { createStitchSession } from '../offscreen/stitch-state'
+import { ensureOffscreen } from './offscreen'
 import { MIN_OVERFLOW_PX, pickScroller, type ScrollerCandidate } from '../shared/geometry/scroll-target'
 import {
   GROWTH_SETTLE_MS,
@@ -26,8 +27,6 @@ import {
  * bounded number of times so a lazy page is measured at its real height
  * (`growth-plan.ts`).
  */
-
-const OFFSCREEN_PATH = 'src/offscreen/index.html'
 
 /** Marks the chosen scroll container so later injections can re-find it. */
 const SCROLLER_MARK = 'data-hotshot-scroller'
@@ -88,20 +87,6 @@ export interface StitchOptions {
    * Defaults to the setting's default; 0 opts out of the pre-pass.
    */
   readonly maxLoadRounds?: number | undefined
-}
-
-/** MV3 allows exactly one offscreen document, so creation is idempotent. */
-async function ensureOffscreen(): Promise<void> {
-  const existing = await chrome.runtime.getContexts({
-    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
-  })
-  if (existing.length > 0) return
-
-  await chrome.offscreen.createDocument({
-    url: OFFSCREEN_PATH,
-    reasons: [chrome.offscreen.Reason.DOM_PARSER],
-    justification: 'Compositing full-page screenshot tiles onto a single canvas.',
-  })
 }
 
 async function readGeometry(tabId: number): Promise<PageGeometry> {

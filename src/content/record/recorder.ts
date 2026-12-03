@@ -5,6 +5,7 @@ import {
   needsCompositing,
   type RecordOptions,
 } from './record-options'
+import { browserProbe, extensionForMime, fallbackBlobType, pickMimeType, type MimeChoice } from './record-format'
 import { acquireMedia, buildComposite, mixAudio } from './media-streams'
 
 /**
@@ -24,7 +25,7 @@ const GIF_MAX_WIDTH = 640
 
 export interface RecordingResult {
   readonly blob: Blob
-  readonly extension: 'webm' | 'gif'
+  readonly extension: 'webm' | 'mp4' | 'gif'
   readonly durationMs: number
   /**
    * Everything a trim needs, when the format can be trimmed exactly.
@@ -52,15 +53,10 @@ export interface RecorderHandle {
 
 export interface RecorderCallbacks {
   onTick(label: string, estimateBytes: number, paused: boolean): void
+  /** Which container was actually chosen, so a WebM fallback can be shown. */
+  onFormat?(choice: MimeChoice): void
   onDone(result: RecordingResult | null): void
   onError(message: string): void
-}
-
-function pickMimeType(): string {
-  for (const type of ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) {
-    if (MediaRecorder.isTypeSupported(type)) return type
-  }
-  return ''
 }
 
 export async function startRecording(
@@ -131,7 +127,13 @@ export async function startRecording(
     if (audio.track) videoStream.addTrack(audio.track)
 
     const chunks: Blob[] = []
-    const mimeType = pickMimeType()
+    const choice = pickMimeType({
+      format: options.format,
+      hasAudio: audio.track !== null,
+      isTypeSupported: browserProbe(),
+    })
+    const mimeType = choice.mimeType
+    callbacks.onFormat?.(choice)
     const recorder = new MediaRecorder(videoStream, mimeType ? { mimeType } : undefined)
 
     recorder.addEventListener('dataavailable', (event) => {
@@ -145,8 +147,8 @@ export async function startRecording(
       media.stopAll()
       if (!session.shouldDeliver()) return callbacks.onDone(null)
       callbacks.onDone({
-        blob: new Blob(chunks, { type: mimeType || 'video/webm' }),
-        extension: 'webm',
+        blob: new Blob(chunks, { type: mimeType || fallbackBlobType(choice.format) }),
+        extension: extensionForMime(mimeType || fallbackBlobType(choice.format)),
         durationMs: session.elapsedMs(Date.now()),
       })
     })

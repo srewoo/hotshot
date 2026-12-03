@@ -126,11 +126,14 @@ export interface ShipRequest {
 }
 
 /** PNG or JPEG only: this value is fetched, and must not be able to be a URL. */
-const IMAGE_DATA_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/
+export const IMAGE_DATA_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/
 
 export interface ShipOutcome {
   readonly ok: boolean
   readonly message: string
+  /** Failure class; `network` with `queued` is FR-33's offline case. */
+  readonly kind?: string
+  readonly queued?: boolean
   readonly url?: string
   readonly destination?: { provider: ProviderId; key: string; url?: string }
 }
@@ -172,7 +175,14 @@ export async function handleShip(request: ShipRequest): Promise<ShipOutcome> {
     },
   )
 
-  if (isErr(result)) return { ok: false, message: result.error.message }
+  if (isErr(result)) {
+    return {
+      ok: false,
+      message: result.error.message,
+      kind: result.error.kind,
+      ...(result.error.queued ? { queued: true } : {}),
+    }
+  }
 
   // The link IS the share link (see ship.ts) — hand it back so the editor can
   // offer to copy it. Hotshot hosts nothing and still produces a URL.

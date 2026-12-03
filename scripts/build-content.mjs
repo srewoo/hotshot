@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
-import { statSync } from 'node:fs'
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyOcrAssets, OCR_DIR } from './copy-ocr-assets.mjs'
 
 /**
  * Builds the injected scripts as self-contained IIFEs.
@@ -41,3 +42,41 @@ for (const { entry, outfile } of ENTRIES) {
   })
   console.log(`${outfile}  ${(statSync(outfile).size / 1024).toFixed(1)} KB`)
 }
+
+/**
+ * The service worker, as ONE self-contained file with a STABLE name.
+ *
+ * crxjs emitted a one-line `service-worker-loader.js` that imported a hashed
+ * chunk. Any moment where the manifest and that chunk disagreed — `vite build`
+ * emptying dist/ while Chrome had it loaded, or a dev-server build whose
+ * localhost imports outlive the server — surfaced as "Service worker
+ * registration failed. Status code: 10" (a FETCH failure, not a crash). A
+ * single file has nothing to fail to fetch.
+ */
+const WORKER_OUT = 'dist/service-worker.js'
+await build({
+  entryPoints: ['src/worker/index.ts'],
+  outfile: WORKER_OUT,
+  bundle: true,
+  format: 'esm',
+  target: 'es2022',
+  minify: true,
+  legalComments: 'none',
+  logLevel: 'error',
+})
+console.log(`${WORKER_OUT}  ${(statSync(WORKER_OUT).size / 1024).toFixed(1)} KB`)
+
+// The manifest source deliberately omits `background` so crxjs never emits its
+// loader; it is added here, pointing at the file just built.
+const manifestPath = 'dist/manifest.json'
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+manifest.background = { service_worker: 'service-worker.js', type: 'module' }
+writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+rmSync('dist/service-worker-loader.js', { force: true })
+
+// Local OCR runtime (PRD FR-46). Copied, never bundled: it is loaded lazily by
+// the offscreen document, and keeping it out of every JS chunk is what holds
+// content.js and editor.js to their budgets. Must run AFTER `vite build`,
+// whose `emptyOutDir` would otherwise delete it.
+const ocr = copyOcrAssets()
+console.log(`${OCR_DIR}  ${ocr.files} files  ${(ocr.bytes / 1024 / 1024).toFixed(1)} MB`)

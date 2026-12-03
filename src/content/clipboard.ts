@@ -69,3 +69,45 @@ export async function writeImageToClipboard(
     })
   }
 }
+
+/** The text half of the clipboard, injected for the same reason as `ClipboardTarget`. */
+export interface TextClipboardTarget {
+  hasFocus(): boolean
+  writeText(text: string): Promise<void>
+}
+
+export function browserTextClipboard(): TextClipboardTarget {
+  return {
+    hasFocus: () => document.hasFocus(),
+    writeText: (text) => navigator.clipboard.writeText(text),
+  }
+}
+
+/**
+ * Copies extracted text (PRD FR-46). Same placement and same focus rule as the
+ * image write: content script, page document focused. `detail` is safe to show
+ * and never contains the text itself.
+ */
+export async function writeTextToClipboard(
+  text: string,
+  target: TextClipboardTarget,
+): Promise<Result<true, ClipboardFailure>> {
+  if (text.length === 0) {
+    return err({ reason: 'empty', detail: 'There was no text to copy.' })
+  }
+  if (!target.hasFocus()) {
+    return err({
+      reason: 'not-focused',
+      detail: 'The page lost focus before the text could be copied. Click the page and try again.',
+    })
+  }
+  try {
+    await target.writeText(text)
+    return ok(true)
+  } catch (error) {
+    return err({
+      reason: 'write-failed',
+      detail: error instanceof Error ? error.message : String(error),
+    })
+  }
+}

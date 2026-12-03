@@ -22,6 +22,12 @@ export interface HistoryDestination {
   readonly key: string
   /** Deep link to the created or updated item, when the service gave one. */
   readonly url?: string | undefined
+  /**
+   * FR-33: the last send failed because the service was unreachable. The
+   * capture is intact in the library and "Send again" is the retry; nothing
+   * retries in the background.
+   */
+  readonly queued?: boolean | undefined
 }
 
 export interface HistoryEntry {

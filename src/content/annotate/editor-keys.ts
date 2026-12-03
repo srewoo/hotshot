@@ -1,5 +1,6 @@
 import type { AnnotationTool } from './command-list'
 import { PALETTE, TOOLS, WEIGHTS } from './toolbar'
+import { PRESET_SLOT_COUNT } from './style-presets'
 
 /**
  * The editor keymap, resolved (PRD FR-10, FR-11, FR-44; DESIGN §7.2 scope S3).
@@ -30,15 +31,39 @@ export type EditorIntent =
   | { readonly kind: 'tool'; readonly tool: AnnotationTool }
   | { readonly kind: 'colour'; readonly index: number }
   | { readonly kind: 'weight'; readonly index: number }
+  | { readonly kind: 'preset'; readonly index: number }
+  | { readonly kind: 'savePreset' }
   | { readonly kind: 'zoom'; readonly direction: 1 | -1 }
   | { readonly kind: 'fit' }
   | { readonly kind: 'delete' }
+  | { readonly kind: 'suggest-apply' }
+  | { readonly kind: 'copy-text'; readonly source: 'page' | 'ocr' }
 
 const ZOOM_IN = new Set(['Equal', 'NumpadAdd'])
 const ZOOM_OUT = new Set(['Minus', 'NumpadSubtract'])
 const DELETE = new Set(['Backspace', 'Delete'])
 const COLOUR_CODES = PALETTE.map((_, i) => `Digit${i + 1}`)
+/**
+ * Shift+1..6 apply a style preset; bare 1..6 stay the palette. Same physical
+ * keys, one modifier apart, so the two rows are learned together. `U` saves the
+ * live style into a user slot ("user preset"). Both were audited against
+ * DESIGN §7.2: U is free in every scope, and Shift+digit is bound nowhere.
+ */
+const SAVE_PRESET_CODE = 'KeyU'
 const WEIGHT_CODES: readonly string[] = ['BracketLeft', 'BracketRight']
+
+/**
+ * Privacy and text keys (FR-45, FR-46), from the free letters DESIGN §7.2
+ * leaves for the editor scope: `X` applies every suggested redaction (a cross
+ * through it), `Q` copies the page's text, `W` reads the pixels as words.
+ * `Y` is held back; the other free letters belong to other features.
+ * `editor-keys.test.ts` asserts none of these collides with a tool key.
+ */
+export const TEXT_KEY_CODES = {
+  suggestApply: 'KeyX',
+  copyPageText: 'KeyQ',
+  ocrPixels: 'KeyW',
+} as const
 
 export function keyIntent(event: KeyLike): EditorIntent | null {
   const meta = Boolean(event.metaKey || event.ctrlKey)
@@ -69,7 +94,12 @@ export function keyIntent(event: KeyLike): EditorIntent | null {
   if (event.code === 'Digit0') return { kind: 'fit' }
 
   const colour = COLOUR_CODES.indexOf(event.code)
+  if (colour !== -1 && event.shiftKey) {
+    // Presets are numbered like the palette; slots past PRESET_SLOT_COUNT do not exist.
+    return colour < PRESET_SLOT_COUNT ? { kind: 'preset', index: colour } : null
+  }
   if (colour !== -1) return { kind: 'colour', index: colour }
+  if (event.code === SAVE_PRESET_CODE) return { kind: 'savePreset' }
 
   const weight = WEIGHT_CODES.indexOf(event.code)
   if (weight !== -1) {
@@ -77,6 +107,10 @@ export function keyIntent(event: KeyLike): EditorIntent | null {
     // against WEIGHTS, which owns how many weights there are.
     return { kind: 'weight', index: weight === 0 ? -1 : 1 }
   }
+
+  if (event.code === TEXT_KEY_CODES.suggestApply) return { kind: 'suggest-apply' }
+  if (event.code === TEXT_KEY_CODES.copyPageText) return { kind: 'copy-text', source: 'page' }
+  if (event.code === TEXT_KEY_CODES.ocrPixels) return { kind: 'copy-text', source: 'ocr' }
 
   const tool = TOOLS.find((spec) => spec.code === event.code)
   return tool ? { kind: 'tool', tool: tool.tool } : null

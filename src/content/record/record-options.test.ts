@@ -23,7 +23,12 @@ describe('the defaults', () => {
    * convenience.
    */
   test('capture nothing but the screen', () => {
-    expect(DEFAULT_RECORD_OPTIONS).toEqual({ tabAudio: false, microphone: false, webcam: false })
+    expect(DEFAULT_RECORD_OPTIONS).toEqual({
+      tabAudio: false,
+      microphone: false,
+      webcam: false,
+      format: 'mp4',
+    })
   })
 })
 

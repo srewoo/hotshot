@@ -42,6 +42,8 @@ const manifest: ManifestV3Export = {
     'downloads',
     'offscreen',
     'notifications',
+    // Expiring Dropbox shares are deleted by an alarm. No install warning.
+    'alarms',
   ],
   /**
    * Every integration host is OPTIONAL and requested at token-setup time.
@@ -65,6 +67,10 @@ const manifest: ManifestV3Export = {
     'https://app.asana.com/*',
     'https://api.dropboxapi.com/*',
     'https://content.dropboxapi.com/*',
+    // Anonymous 72 h share host. Requested only when the user enables it in
+    // Settings: it is the one place an image leaves the machine for a host
+    // that is not the user's own service.
+    'https://litterbox.catbox.moe/*',
   ],
 
   icons: {
@@ -74,7 +80,9 @@ const manifest: ManifestV3Export = {
     128: 'icons/128.png',
   },
 
-  background: { service_worker: 'src/worker/index.ts', type: 'module' },
+  // `background` is NOT declared here. scripts/build-content.mjs bundles the
+  // worker into one stable `service-worker.js` and adds the key to the built
+  // manifest — see that script for why crxjs's hashed loader was replaced.
   action: {
     default_title: '__MSG_extName__',
     default_icon: { 16: 'icons/16.png', 32: 'icons/32.png' },
@@ -106,7 +114,11 @@ const manifest: ManifestV3Export = {
   // FR-26: captures taken in Incognito are never written to history.
   incognito: 'split',
   content_security_policy: {
-    extension_pages: "script-src 'self'; object-src 'self'",
+    // `'wasm-unsafe-eval'` is the ONLY relaxation, and it is what lets the
+    // bundled Tesseract core (WebAssembly) instantiate for local OCR (FR-46).
+    // It permits compiling .wasm shipped inside the package; it does not allow
+    // `eval`, inline script, or any remote script, all of which stay refused.
+    extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
   },
 }
 

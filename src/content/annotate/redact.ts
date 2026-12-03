@@ -14,7 +14,7 @@ export const REDACT_BLOCK_PX = 12
 
 export type Rgb = readonly [number, number, number]
 
-interface Bounds {
+export interface Bounds {
   readonly left: number
   readonly top: number
   readonly right: number
@@ -22,7 +22,7 @@ interface Bounds {
 }
 
 /** Clamps the region to the buffer so an overhang truncates rather than corrupts. */
-function boundsOf(data: Uint8ClampedArray, width: number, region: CssRect): Bounds | null {
+export function boundsOf(data: Uint8ClampedArray, width: number, region: CssRect): Bounds | null {
   const height = data.length / 4 / width
   const left = Math.max(0, Math.floor(region.x))
   const top = Math.max(0, Math.floor(region.y))

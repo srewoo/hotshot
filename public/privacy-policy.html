@@ -180,7 +180,8 @@
           Hotshot is a local-first browser capture tool. It has no
           Hotshot-operated backend, account system, advertising, analytics, or
           crash-reporting service. Nothing leaves your device unless you
-          explicitly send a capture to a third-party service you connected.
+          explicitly send a capture to a third-party service you connected, or
+          explicitly choose &ldquo;Share link&rdquo; (see section 5.1).
         </p>
       </header>
 
@@ -242,6 +243,21 @@
           the active tab is used to capture the page and, for element capture,
           identify the webpage element that you select.
         </p>
+        <p>
+          Two optional helpers read the page you are capturing, entirely on your
+          device. <strong>Suggested redactions</strong> scan the page's text,
+          and the values of its input fields, for things that look sensitive
+          (email addresses, phone and card numbers, keys and tokens, password
+          fields) so that Hotshot can outline them for you to review; the text
+          is read only to draw a box, and is never stored, logged, or
+          transmitted. <strong>Copy text</strong> reads the page's own text
+          inside your selection, or, when you ask for it or the page has none,
+          recognises text in the screenshot's pixels using an open-source
+          engine (Tesseract) and language model that are bundled inside the
+          extension. Hotshot does not download the engine or model, does not
+          send the image or the recognised text to any server, and loads them
+          only the first time you use that feature.
+        </p>
       </section>
 
       <section aria-labelledby="third-parties">
@@ -269,6 +285,47 @@
           provider. Hotshot does not proxy, receive, or retain it. Information
           received by Jira, Notion, or ClickUp is governed by that provider's
           own terms and privacy policy.
+        </p>
+      </section>
+
+      <section aria-labelledby="share-links">
+        <h2 id="share-links">5.1 Share links</h2>
+        <p>
+          &ldquo;Share link&rdquo; in the editor makes a temporary link to a
+          capture. You pick the method each time, and it is never automatic.
+        </p>
+        <p>
+          <strong>Dropbox, 3 days.</strong> If you connected Dropbox, the image
+          is uploaded to a &ldquo;Hotshot shares&rdquo; folder in your own
+          Dropbox and a public Dropbox link is created. Anyone with the link can
+          view the image. Hotshot records the file path and expiry time in local
+          browser storage and deletes the file after 3 days. Deletion can only
+          happen while the browser is running: if it is closed at the expiry
+          time, the file is deleted the next time the browser starts. Your
+          Dropbox token needs the <code>files.content.write</code> and
+          <code>sharing.write</code> scopes (and <code>sharing.read</code> to
+          re-read an existing link).
+        </p>
+        <p>
+          <strong>Anonymous host, 72 hours.</strong> This option is off until you
+          turn it on in Settings, which asks Chrome for permission to contact
+          <code>litterbox.catbox.moe</code>. It uploads the image to Litterbox
+          (catbox.moe&rsquo;s temporary host), a third-party service not operated
+          by Hotshot, with no account. Anyone with the link can view the image
+          for 72 hours, and it cannot be deleted early by you or by Hotshot. The
+          first upload asks for an explicit confirmation, and the editor shows
+          this warning whenever the share menu is open. This is the only
+          feature in which an image goes to a host that is not a service you
+          connected; Litterbox&rsquo;s own terms and privacy policy apply to
+          it.
+        </p>
+        <p>
+          Hotshot keeps a local list of the links it created (URL, method, and
+          expiry) so you can find them again. It is stored only in your browser,
+          expired links are removed from it, and a link is not sent anywhere by
+          Hotshot. Share links are visible to anyone you give them to and are
+          not private; do not share captures containing information you would
+          not publish.
         </p>
       </section>
 
@@ -310,16 +367,29 @@
           </li>
           <li><code>downloads</code> to save files you request</li>
           <li>
-            <code>offscreen</code> to stitch and encode full-page captures
+            <code>offscreen</code> to stitch and encode full-page captures, and
+            to run on-device text recognition for the copy-text feature. The
+            extension's content security policy includes
+            <code>'wasm-unsafe-eval'</code> so that the bundled recognition
+            engine (WebAssembly shipped in the extension) can run; it does not
+            permit remote code.
           </li>
           <li>
             <code>notifications</code> to explain capture failures on pages
             where Chrome blocks extensions
           </li>
+          <li>
+            <code>alarms</code> to delete expired Dropbox share files on
+            schedule (no install warning)
+          </li>
         </ul>
         <p>
-          Optional host permissions for Atlassian, Notion, and ClickUp are used
-          only for the connected-service actions described above.
+          Optional host permissions for the services you connect (Atlassian,
+          Notion, ClickUp, Slack, Linear, Trello, Asana, Dropbox) are used only
+          for the connected-service actions described above. The optional host
+          permission for <code>litterbox.catbox.moe</code> is requested only if
+          you turn on the anonymous share option, and can be removed in
+          Settings.
         </p>
       </section>
 

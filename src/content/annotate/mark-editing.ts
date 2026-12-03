@@ -1,4 +1,6 @@
 import { isMeaningfulDraft } from './draft'
+import { pointMark } from './point-marks'
+import type { Gesture } from './gesture'
 import { TEXT_FONT_SIZE_PX } from './canvas-surface'
 import { openTextInput, type TextInputHandle } from './text-input'
 import { screenRectFrom } from './view-transform'
@@ -12,9 +14,8 @@ import {
   type MeasureText,
 } from './object-edit'
 import { handleAtPoint, HANDLE_HIT_PX } from '../overlay/handle-hit'
-import { resizeBy, type Handle } from '../overlay/selection-rect'
+import { resizeBy } from '../overlay/selection-rect'
 import type { AnnotationCommand, AnnotationPoint, CommandList } from './command-list'
-import type { CssRect } from '../../shared/geometry/device-rect'
 import type { ToolbarState } from './toolbar'
 import type { EditorView } from './editor-view'
 import type { ObjectChrome } from './object-chrome'
@@ -31,18 +32,6 @@ import type { ObjectChrome } from './object-chrome'
  * so a single undo steps back over a whole drag.
  */
 
-type Gesture =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'draw' }
-  | { readonly kind: 'move'; readonly from: AnnotationPoint; readonly original: AnnotationCommand }
-  | {
-      readonly kind: 'resize'
-      readonly from: AnnotationPoint
-      readonly original: AnnotationCommand
-      readonly bounds: CssRect
-      readonly handle: Handle
-    }
-
 export interface MarkEditingDeps {
   /** Where the inline text field mounts — the editor's own shadow root. */
   readonly root: ShadowRoot | HTMLElement
@@ -54,6 +43,8 @@ export interface MarkEditingDeps {
   readonly chrome: ObjectChrome
   readonly newId: () => string
   repaint: () => void
+  /** FR-12: the crop tool was released over `from`..`to`. Never a command. */
+  onCrop: (from: AnnotationPoint, to: AnnotationPoint) => void
 }
 
 export interface MarkEditing {
@@ -182,10 +173,10 @@ export function createMarkEditing(deps: MarkEditingDeps): MarkEditing {
       return editText(null, at)
     }
 
-    if (state.tool === 'number') {
-      const id = newId()
-      commands.push({ id, tool: 'number', color: state.color, weight: state.weight, points: [at] })
-      selectedId = id
+    const placed = pointMark(state, newId(), at)
+    if (placed) {
+      commands.push(placed)
+      selectedId = placed.id
       return deps.repaint()
     }
 
@@ -228,6 +219,16 @@ export function createMarkEditing(deps: MarkEditingDeps): MarkEditing {
   }
 
   function onUp(): void {
+    if (gesture.kind === 'draw' && draft?.tool === 'crop') {
+      // Crop is an operation on the image, not a mark: the draft is dropped
+      // and the canvas repainted BEFORE the crop reads it, so the dashed
+      // outline can never be baked into the result.
+      const [from, to] = draft.points as [AnnotationPoint, AnnotationPoint]
+      draft = null
+      gesture = { kind: 'idle' }
+      deps.repaint()
+      return deps.onCrop(from, to)
+    }
     if (gesture.kind === 'draw' && draft) {
       // Measured over the whole path: a freehand draft starts as [at, at], so
       // comparing the first two points discarded every freehand stroke.
