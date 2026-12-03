@@ -12,6 +12,9 @@ import pkg from '../package.json'
  * Integration hosts are OPTIONAL and requested at token-setup time, never at
  * install. `clipboardWrite` is absent deliberately: FR-42 writes from the
  * content script inside a user gesture, which needs no permission.
+ * `downloads` is absent for the same reason: every save is an `<a download>`
+ * click (src/content/download.ts), which Chrome allows without it. The store
+ * rejected v1.3 for requesting it unused.
  */
 const manifest: ManifestV3Export = {
   manifest_version: 3,
@@ -39,7 +42,6 @@ const manifest: ManifestV3Export = {
     'scripting',
     'storage',
     'unlimitedStorage',
-    'downloads',
     'offscreen',
     'notifications',
     // Expiring Dropbox shares are deleted by an alarm. No install warning.

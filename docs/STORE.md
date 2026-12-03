@@ -98,10 +98,6 @@ Paste each verbatim into the corresponding field.
 > API token. Both stay on this device — Hotshot uses local storage only, never
 > Chrome sync, so a token is never copied to Google's servers.
 
-**`downloads`**
-> Saves the screenshot or recording to your Downloads folder when you choose to
-> save it.
-
 **`unlimitedStorage`**
 > Your capture library is stored on this device as image files in the browser's
 > own database. Without this permission Chrome may delete them when disk space
